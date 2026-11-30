@@ -1,4 +1,4 @@
-# הרצת בדיקות OAuth, CSP ו־Google Sheets
+# הרצת בדיקות OAuth, CSP, Google Sheets והאפליקציה המקומית
 
 הבדיקות משתמשות ב־Node.js, ב־Playwright וב־Chromium ככלי פיתוח. הדפדפן מריץ את עמוד ה־POC דרך HTTP מקומי תחת `/shoping_list/`. הבדיקות מדמות את GIS, את UserInfo, Drive ו־Sheets עם מזהי דמה וכתובות תחת `example.test`. אין צורך בחשבון Google או ב־OAuth Client ID אמיתי.
 
@@ -44,3 +44,6 @@ NODE_PATH="$TEST_TOOLS/node_modules" PLAYWRIGHT_BROWSERS_PATH="$TEST_TOOLS/brows
 תוצאות הסוויטה הן תוצאות סימולציה. תרחישי הזמן משתמשים בשעון של Playwright. עבור שימוש חי עם חשבונות הבדיקה ועם Pages, ראו את [הוראות ההרצה הידנית](../poc/README.md). אימות TLS בדפדפן נשאר פעיל.
 
 הבדיקה הסטטית משווה את מדיניות ה־CSP להנחיות GIS עבור `script-src`, `style-src`, `frame-src` ו־`connect-src`. בדיקת Chromium מאמתת שתגית `<style>` שנוספה בזמן ריצה קובעת את גובהו של iframe מדומה, ושמאפיין `style` וסקריפט inline נחסמים. בדיקת Picker מדמה בחירת גיליון משותף וגילוי מחדש אחרי חיבור חוזר. ל־`connect-src` נוספים מקורות ה־API הדרושים ל־UserInfo, Drive ו־Sheets. `default-src 'none'` נשאר ברירת המחדל. [הנחיות Google ל־CSP](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid#content_security_policy)
+
+
+`tests/local-pwa.test.cjs` מריץ את האפליקציה המקומית ב־Chromium עם IndexedDB ו־Service Worker אמיתיים ובנתוני דמה. הבדיקות מכסות יצירה ופתיחה מחדש, פריסה ב־320 וב־390 פיקסלים, עריכה וסימון, בחירה בכפילויות, פעולות מקבילות, כשל עסקה והתאוששות, תחום המטמון ופתיחה ללא רשת אחרי הכנה. בדיקת עדכון המעטפת מגישה גרסה חסרה וגרסה שלמה משרת בדיקה מקומי. מצב ללא רשת מדומה ב־Playwright. בדיקת התקנה במכשירים פיזיים מתבצעת בנפרד. [הוראות בדיקת מכשיר](../poc/README.md#בדיקה-במכשירים-אמיתיים)

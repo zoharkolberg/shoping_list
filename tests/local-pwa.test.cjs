@@ -1,0 +1,338 @@
+const { chromium } = require('playwright');
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+
+const diagnostic = 'http://127.0.0.1:8765/shoping_list/poc/';
+const app = diagnostic + 'app/';
+const listName = 'קניות לדוגמה';
+let browser;
+
+test.before(async () => {
+  browser = await chromium.launch({ executablePath: process.env.POC_CHROMIUM });
+});
+test.after(async () => browser?.close());
+
+async function setup(t, width = 390) {
+  const context = await browser.newContext({ viewport: { width, height: 700 }, isMobile: true, hasTouch: true });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, []));
+  await page.goto(app);
+  await page.locator('#create').waitFor();
+  return { context, page };
+}
+
+async function create(page) {
+  await page.getByLabel('שם הרשימה').fill(listName);
+  await page.getByRole('button', { name: 'יצירת רשימה' }).click();
+  await page.getByRole('heading', { name: listName }).waitFor();
+}
+
+async function add(page, name) {
+  await page.locator('#add-name').fill(name);
+  await page.locator('#add-name').press('Enter');
+  await page.locator('#add-name:enabled').waitFor();
+}
+
+async function snapshot(page) {
+  return page.evaluate(async () => {
+    const { openDatabase } = await import('./db.js');
+    const db = await openDatabase();
+    const names = ['accounts', 'lists', 'items', 'operations'];
+    const tx = db.transaction(names);
+    const results = await Promise.all(names.map((name) => new Promise((resolve, reject) => {
+      const read = tx.objectStore(name).getAll();
+      read.onsuccess = () => resolve(read.result);
+      read.onerror = () => reject(read.error);
+    })));
+    db.close();
+    return Object.fromEntries(names.map((name, i) => [name, results[i]]));
+  });
+}
+
+for (const width of [320, 390]) {
+  test('Hebrew RTL local list at ' + width + ' CSS px', async (t) => {
+    const { page } = await setup(t, width);
+    await create(page);
+    await add(page, 'מלפפון');
+    await add(page, 'אבוקדו');
+    const buttons = page.locator('#active .item');
+    assert.deepEqual(await buttons.evaluateAll((nodes) => nodes.map((node) => node.firstChild.textContent)),
+      ['אבוקדו', 'מלפפון']);
+    await page.getByRole('button', { name: 'עריכת מלפפון' }).click();
+    const dialog = page.getByRole('dialog');
+    assert.equal(await dialog.getByLabel('כמות').inputValue(), '1');
+    await dialog.getByLabel('שם הפריט').fill('עגבנייה');
+    await dialog.getByLabel('כמות').fill('2.5');
+    await dialog.getByLabel('יחידה').selectOption('kg');
+    await dialog.getByLabel('מחלקה').selectOption('produce');
+    await dialog.getByLabel('הערות').fill('טקסט דמה');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    await dialog.getByRole('button', { name: 'שמירה' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    const item = page.getByRole('button', { name: 'עריכת עגבנייה' });
+    assert.match(await item.innerText(), /2\.5 ק״ג · טקסט דמה/);
+    assert.equal(await page.evaluate(() => document.documentElement.dir), 'rtl');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    const toggle = page.getByRole('checkbox', { name: 'נרכש: עגבנייה' });
+    await toggle.focus();
+    await toggle.press('Space');
+    await page.getByText('נרכשו (1)', { exact: true }).waitFor();
+    assert.equal(await page.locator('#purchased').getAttribute('open'), null);
+    const before = await snapshot(page);
+    await page.reload();
+    await page.getByRole('heading', { name: listName }).waitFor();
+    assert.deepEqual(await snapshot(page), before);
+    await page.getByText('נרכשו (1)', { exact: true }).click();
+    assert.equal(await toggle.isChecked(), true);
+    await toggle.press('Space');
+    await page.getByText('נרכשו (0)', { exact: true }).waitFor();
+    await item.waitFor();
+  });
+}
+
+test('duplicate choices are explicit and keep units and notes distinct', async (t) => {
+  const { page } = await setup(t);
+  await create(page);
+  await page.locator('#options summary').click();
+  await page.locator('#add').getByLabel('כמות').fill('0');
+  await add(page, 'עגבנייה');
+  await page.getByRole('alert').waitFor();
+  assert.equal((await snapshot(page)).operations.length, 1);
+  await page.locator('#add').getByLabel('כמות').fill('1');
+  await add(page, 'עגבנייה');
+  await add(page, 'עגבניות!');
+  const choices = page.getByRole('dialog', { name: 'פריט דומה ברשימה' });
+  await choices.getByRole('button', { name: /הגדלת כמות/ }).click();
+  await choices.waitFor({ state: 'hidden' });
+  assert.equal((await snapshot(page)).items[0].quantity, 2);
+  const item = page.getByRole('checkbox', { name: 'נרכש: עגבנייה' });
+  await item.press('Space');
+  await page.getByText('נרכשו (1)', { exact: true }).waitFor();
+  await add(page, 'עגבנייה');
+  await choices.getByRole('button', { name: /החזרה לרשימה/ }).click();
+  await choices.waitFor({ state: 'hidden' });
+  await item.waitFor();
+  await add(page, 'עגבנייה');
+  await choices.getByRole('button', { name: 'הוספה בשורה נפרדת' }).click();
+  await choices.waitFor({ state: 'hidden' });
+  await page.locator('#options summary').click();
+  await page.locator('#add').getByLabel('יחידה').selectOption('kg');
+  await add(page, 'עגבנייה');
+  assert.equal(await choices.isVisible(), false);
+  await page.locator('#options summary').click();
+  await page.locator('#add').getByLabel('הערות').fill('דמה');
+  await add(page, 'עגבנייה');
+  assert.equal(await choices.isVisible(), false);
+  assert.equal((await snapshot(page)).items.length, 4);
+});
+
+test('data and outbox abort together, preserve form input, and retry', async (t) => {
+  const { page } = await setup(t);
+  await page.evaluate(() => {
+    const original = IDBObjectStore.prototype.add;
+    window.failOutbox = true;
+    IDBObjectStore.prototype.add = function (value) {
+      if (this.name === 'operations' && window.failOutbox) {
+        // Queue a valid outbox row followed by a duplicate-key request in the real transaction.
+        original.call(this, value);
+      }
+      return original.call(this, value);
+    };
+  });
+  await page.getByLabel('שם הרשימה').fill(listName);
+  await page.getByRole('button', { name: 'יצירת רשימה' }).click();
+  await page.getByRole('alert').waitFor();
+  assert.deepEqual(await snapshot(page), { accounts: [], lists: [], items: [], operations: [] });
+  await page.evaluate(() => { window.failOutbox = false; });
+  await create(page);
+  const before = await snapshot(page);
+  assert.equal(before.operations.length, 1);
+  await page.evaluate(() => { window.failOutbox = true; });
+  await add(page, 'לחם');
+  await page.getByRole('alert').waitFor();
+  assert.equal(await page.locator('#add-name').inputValue(), 'לחם');
+  assert.deepEqual(await snapshot(page), before);
+  assert.notEqual(await page.locator('#notice').textContent(), 'נשמר במכשיר');
+  await page.evaluate(() => { window.failOutbox = false; });
+  await page.locator('#add-name').press('Enter');
+  await page.getByRole('button', { name: 'עריכת לחם' }).waitFor();
+  const saved = await snapshot(page);
+  assert.match(saved.lists[0].account_id, /^local-fixture:/);
+  assert.equal(saved.accounts.length, 0);
+  const operations = saved.operations.sort((a, b) => a.sequence - b.sequence);
+  assert.deepEqual(operations.map((op) => [op.type, op.status, op.sequence]),
+    [['CREATE_LIST', 'pending', 1], ['ADD_ITEM', 'pending', 2]]);
+  assert.equal(operations[1].target, saved.items[0].item_id);
+  assert.equal(operations[1].list_id, saved.lists[0].list_id);
+  assert.equal(operations[1].account_id, saved.items[0].account_id);
+});
+
+test('concurrent mutations use the latest records and preserve operation order', async (t) => {
+  const { page } = await setup(t);
+  await create(page);
+  await add(page, 'לחם');
+  await page.evaluate(async () => {
+    const { openDatabase, reopen, updateItem } = await import('./db.js');
+    const first = await openDatabase();
+    const second = await openDatabase();
+    const { list, items: [item] } = await reopen(first);
+    await Promise.all([
+      updateItem(first, list.list_id, item.item_id),
+      updateItem(second, list.list_id, item.item_id),
+      updateItem(first, list.list_id, item.item_id, { ...item, quantity: 3 }, item),
+      updateItem(second, list.list_id, item.item_id, { ...item, notes: 'דמה' }, item),
+    ]);
+    first.close();
+    second.close();
+  });
+  const { items: [item], operations } = await snapshot(page);
+  assert.equal(item.completed, false);
+  assert.equal(item.quantity, 3);
+  assert.equal(item.notes, 'דמה');
+  const updates = operations.filter((op) => op.type === 'UPDATE_ITEM')
+    .sort((a, b) => a.sequence - b.sequence);
+  assert.deepEqual(updates.map((op) => op.sequence), [3, 4, 5, 6]);
+  assert.deepEqual(updates.slice(0, 2).map((op) => op.changes.completed), [true, false]);
+  assert.equal(updates[2].changes.unit_id, 'piece');
+  assert.equal(updates[3].changes.quantity, undefined);
+});
+
+test('relative manifest, static-only worker cache and offline editing in a new tab', async (t) => {
+  const { context, page } = await setup(t);
+  await create(page);
+  await add(page, 'לחם');
+  const manifestUrl = new URL('./manifest.webmanifest', app);
+  const manifest = await (await context.request.get(manifestUrl.href)).json();
+  assert.deepEqual([manifest.lang, manifest.dir, manifest.display], ['he', 'rtl', 'standalone']);
+  for (const field of ['start_url', 'scope']) {
+    assert.equal(manifest[field], './');
+    assert.equal(new URL(manifest[field], manifestUrl).href, app);
+  }
+  assert.deepEqual(manifest.icons.map((icon) => icon.sizes), ['192x192', '512x512', '512x512']);
+  assert.equal(manifest.icons[2].purpose, 'maskable');
+  for (const icon of manifest.icons) {
+    const bytes = await (await context.request.get(new URL(icon.src, manifestUrl).href)).body();
+    assert.equal(bytes.subarray(1, 4).toString(), 'PNG');
+    assert.equal(bytes.readUInt32BE(16) + 'x' + bytes.readUInt32BE(20), icon.sizes);
+  }
+  const scope = await page.evaluate(async () => (await navigator.serviceWorker.ready).scope);
+  assert.equal(scope, app);
+  const tab = await context.newPage();
+  await tab.route('https://accounts.google.com/**', (route) => route.abort());
+  await tab.goto(diagnostic, { waitUntil: 'domcontentloaded' });
+  assert.equal(await tab.evaluate(async () => ({
+    controlled: Boolean(navigator.serviceWorker.controller),
+    registered: Boolean(await navigator.serviceWorker.getRegistration(location.href)),
+  })).then(({ controlled, registered }) => controlled || registered), false);
+  await tab.close();
+  const shell = await page.evaluate(async () => {
+    const names = await caches.keys();
+    const cache = await caches.open(names[0]);
+    return (await cache.keys()).map((request) => request.url).sort();
+  });
+  assert.deepEqual(shell, [
+    'app.js', 'catalog.js', 'db.js', 'icon-192.png', 'icon-512.png',
+    'icon-maskable-512.png', 'index.html', 'manifest.webmanifest', 'style.css',
+  ].map((path) => app + path).sort());
+  await page.close();
+  await context.setOffline(true);
+  const offline = await context.newPage();
+  await offline.goto(app);
+  assert.equal(await offline.evaluate(() => Boolean(navigator.serviceWorker.controller)), true);
+  await offline.getByRole('heading', { name: listName }).waitFor();
+  await offline.getByRole('button', { name: 'עריכת לחם' }).click();
+  const edit = offline.getByRole('dialog');
+  await edit.getByLabel('כמות').fill('4');
+  await edit.getByRole('button', { name: 'שמירה' }).click();
+  await edit.waitFor({ state: 'hidden' });
+  await offline.reload();
+  assert.match(await offline.getByRole('button', { name: 'עריכת לחם' }).innerText(), /4 יח׳/);
+  const saved = await snapshot(offline);
+  assert.equal(saved.items[0].quantity, 4);
+  assert.equal(saved.operations.find((op) => op.sequence === 3).status, 'pending');
+});
+
+test('failed shell update preserves the old worker; a complete update waits', async (t) => {
+  const { createServer } = require('node:http');
+  const { readFile } = require('node:fs/promises');
+  const { extname, join } = require('node:path');
+  const root = join(__dirname, '../poc/app');
+  const mime = {
+    '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
+    '.png': 'image/png', '.webmanifest': 'application/manifest+json',
+  };
+  const directory = new URL(app).pathname;
+  let revision = '1';
+  let missingAsset = false;
+  const server = createServer(async (request, response) => {
+    const path = new URL(request.url, app).pathname;
+    const file = path === directory ? 'index.html' : path.slice(directory.length);
+    try {
+      if (!path.startsWith(directory) || !/^[\w.-]+$/.test(file) ||
+          (missingAsset && file === 'style.css')) throw new Error('missing');
+      let bytes = await readFile(join(root, file));
+      if (file === 'sw.js') bytes = bytes.toString().replace("prefix + '1'", "prefix + '" + revision + "'");
+      response.writeHead(200, { 'Content-Type': mime[extname(file)], 'Cache-Control': 'no-store' });
+      response.end(bytes);
+    } catch {
+      response.writeHead(404).end();
+    }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const target = 'http://127.0.0.1:' + server.address().port + directory;
+  await page.goto(target);
+  await create(page);
+  await add(page, 'לחם');
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await page.reload();
+  assert.equal(await page.evaluate(() => Boolean(navigator.serviceWorker.controller)), true);
+
+  async function update() {
+    return page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.ready;
+      const state = new Promise((resolve) => {
+        registration.addEventListener('updatefound', () => {
+          const worker = registration.installing;
+          worker.addEventListener('statechange', () => {
+            if (['installed', 'redundant'].includes(worker.state)) resolve(worker.state);
+          });
+        }, { once: true });
+      });
+      await registration.update();
+      return state;
+    });
+  }
+
+  revision = '2';
+  missingAsset = true;
+  assert.equal(await update(), 'redundant');
+  assert.equal(await page.evaluate(async () => (await caches.keys()).length), 1);
+  await context.setOffline(true);
+  await page.reload();
+  await page.getByRole('button', { name: 'עריכת לחם' }).waitFor();
+  await context.setOffline(false);
+
+  revision = '3';
+  missingAsset = false;
+  assert.equal(await update(), 'installed');
+  await page.getByText(/גרסה חדשה מוכנה/).waitFor();
+  const waiting = await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    return [registration.waiting.state, registration.active === navigator.serviceWorker.controller];
+  });
+  assert.deepEqual(waiting, ['installed', true]);
+  await add(page, 'תפוח');
+  await page.close();
+  const reopened = await context.newPage();
+  await reopened.goto(target);
+  await reopened.getByRole('button', { name: 'עריכת תפוח' }).waitFor();
+  assert.equal((await snapshot(reopened)).operations.length, 3);
+  await reopened.waitForFunction(async () => (await caches.keys()).every((key) => key.endsWith(':3')));
+});
