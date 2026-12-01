@@ -1,4 +1,7 @@
-import { addItem, createList, openDatabase, reopen, setItemCompleted, updateItem } from './db.js';
+import {
+  addItem, browseLists, createList, openDatabase, renameList, reopen, restoreList, setItemCompleted,
+  trashList, updateItem,
+} from './db.js';
 import { categories, units } from './catalog.js';
 import { attachProductPicker } from './product-picker.js';
 
@@ -8,11 +11,15 @@ const editForm = byId('edit-form');
 const editDialog = byId('edit');
 const duplicateDialog = byId('duplicate');
 const purchased = byId('purchased');
+const manageDialog = byId('manage');
+const trashDialog = byId('confirm-trash');
 const collator = new Intl.Collator('he');
 let db;
 let current;
 let editing;
 let duplicateInput;
+let managedList;
+let refreshRevision = 0;
 
 function element(tag, text) {
   const node = document.createElement(tag);
@@ -110,14 +117,66 @@ function renderGroups(container, items) {
   }
 }
 
-async function refresh() {
-  const snapshot = await reopen(db);
-  if (current && (!snapshot || snapshot.list.sequence < current.list.sequence)) return;
+function listButton(label, action) {
+  const button = element('button', label);
+  button.type = 'button';
+  button.addEventListener('click', action);
+  return button;
+}
+
+function renderOverview(lists) {
+  if (current) {
+    for (const dialog of [manageDialog, trashDialog, editDialog, duplicateDialog]) dialog.close();
+  }
+  current = null;
+  byId('list-overview').hidden = false;
+  byId('shopping').hidden = true;
+  byId('heading').textContent = 'הרשימות שלי';
+
+  const active = byId('saved-lists');
+  const trashed = byId('trashed-lists');
+  active.replaceChildren();
+  trashed.replaceChildren();
+  for (const list of lists.sort((a, b) => b.created_at.localeCompare(a.created_at))) {
+    const row = document.createElement('li');
+    if (list.trashed_at) {
+      const restore = listButton('שחזור', async () => {
+        restore.disabled = true;
+        try {
+          const { ok } = await commit(() => restoreList(db, list.list_id));
+          if (ok) byId('heading').focus();
+        } finally {
+          restore.disabled = false;
+        }
+      });
+      restore.setAttribute('aria-label', 'שחזור ' + list.name);
+      row.append(element('strong', list.name), restore);
+      trashed.append(row);
+      continue;
+    }
+    const open = listButton(list.name, () => navigate(list.list_id));
+    open.setAttribute('aria-label', 'פתיחת ' + list.name);
+    open.append(element('span', `${list.openCount} פתוחים · ${list.completedCount} נרכשו`));
+    const manage = listButton('ניהול', () => openManage(list));
+    manage.setAttribute('aria-label', 'ניהול ' + list.name);
+    row.append(open, manage);
+    active.append(row);
+  }
+  byId('trash').hidden = !trashed.childElementCount;
+  byId('trash-count').textContent = `סל המחזור (${trashed.childElementCount})`;
+}
+
+function renderList(snapshot) {
+  if (current?.list.list_id !== snapshot.list.list_id) {
+    clearAdd();
+    purchased.open = false;
+    editDialog.close();
+    duplicateDialog.close();
+  }
   current = snapshot;
-  byId('create').hidden = Boolean(current);
-  byId('shopping').hidden = !current;
-  byId('heading').textContent = current?.list.name ?? 'רשימת קניות';
-  if (!current) return;
+  byId('list-overview').hidden = true;
+  byId('shopping').hidden = false;
+  byId('heading').textContent = current.list.name;
   const focused = document.activeElement;
   const items = current.items.filter((item) => !item.deleted);
   const active = items.filter((item) => !item.completed);
@@ -134,10 +193,45 @@ async function refresh() {
   }
 }
 
-const channel = 'BroadcastChannel' in window ? new BroadcastChannel('shopping-list-local-fixture') : null;
-channel?.addEventListener('message', () => {
+function setLocation(listId, replace = false) {
+  const hash = listId ? '#list=' + listId : '';
+  if (location.hash === hash) return;
+  history[replace ? 'replaceState' : 'pushState'](null, '', location.pathname + location.search + hash);
+}
+
+async function refresh() {
+  const revision = ++refreshRevision;
+  const listId = /^#list=([a-f0-9-]{36})$/.exec(location.hash)?.[1];
+  if (listId) {
+    const snapshot = await reopen(db, listId);
+    if (revision !== refreshRevision) return;
+    if (snapshot) {
+      renderList(snapshot);
+      return;
+    }
+    setLocation(null, true);
+  }
+  const lists = await browseLists(db);
+  if (revision === refreshRevision) renderOverview(lists);
+}
+
+async function navigate(listId) {
+  setLocation(listId);
+  try {
+    await refresh();
+    byId('heading').focus();
+  } catch (error) {
+    showError('error', error);
+  }
+}
+
+function refreshFromEvent() {
   if (db) refresh().catch((error) => showError('error', error));
-});
+}
+
+const channel = 'BroadcastChannel' in window ? new BroadcastChannel('shopping-list-local-fixture') : null;
+channel?.addEventListener('message', refreshFromEvent);
+window.addEventListener('hashchange', refreshFromEvent);
 
 async function commit(write, errorId = 'error') {
   showError(errorId);
@@ -175,10 +269,51 @@ function lock(form, handler) {
   });
 }
 
-lock(byId('create'), async () => {
-  const name = byId('list-name').value;
-  const { ok } = await commit(() => createList(db, name));
-  if (ok) byId('add-name').focus();
+lock(byId('create'), async ({ name }) => {
+  const { ok } = await commit(async () => {
+    setLocation(await createList(db, name));
+  });
+  if (ok) {
+    byId('create').reset();
+    byId('add-name').focus();
+  }
+});
+
+function openManage(list) {
+  managedList = list;
+  byId('manage-name').value = list.name;
+  showError('manage-error');
+  manageDialog.showModal();
+  byId('manage-name').focus();
+}
+
+byId('all-lists').addEventListener('click', () => navigate(null));
+byId('manage-list').addEventListener('click', () => openManage(current.list));
+
+lock(byId('manage-form'), async ({ name }) => {
+  const { ok } = await commit(() => renameList(db, managedList.list_id, name), 'manage-error');
+  if (ok) {
+    manageDialog.close();
+    if (current) byId('manage-list').focus();
+    else byId('heading').focus();
+  }
+});
+
+byId('show-trash').addEventListener('click', () => {
+  byId('confirm-trash-description').textContent =
+    `להעביר את ״${managedList.name}״ לסל המחזור? אפשר לשחזר אותה עם כל הפריטים.`;
+  showError('trash-error');
+  manageDialog.close();
+  trashDialog.showModal();
+});
+
+lock(byId('trash-form'), async () => {
+  const listId = managedList.list_id;
+  const { ok } = await commit(() => trashList(db, listId), 'trash-error');
+  if (ok) {
+    trashDialog.close();
+    byId('heading').focus();
+  }
 });
 
 function showMatches(matches) {
@@ -199,8 +334,10 @@ function clearAdd() {
 }
 
 lock(addForm, async (input) => {
-  const { ok, result } = await commit(() => addItem(db, current.list.list_id, input));
-  if (!ok) return;
+  const listId = current?.list.list_id;
+  if (!listId) return;
+  const { ok, result } = await commit(() => addItem(db, listId, input));
+  if (!ok || current?.list.list_id !== listId) return;
   if (result) {
     duplicateInput = input;
     showError('duplicate-error');
@@ -212,14 +349,16 @@ lock(addForm, async (input) => {
 });
 
 async function chooseDuplicate(choice) {
+  const listId = current?.list.list_id;
+  if (!listId) return;
   const controls = [...duplicateDialog.querySelectorAll('button')];
   if (controls.some((control) => control.disabled)) return;
   for (const control of controls) control.disabled = true;
   try {
     const { ok, result } = await commit(
-      () => addItem(db, current.list.list_id, duplicateInput, choice), 'duplicate-error',
+      () => addItem(db, listId, duplicateInput, choice), 'duplicate-error',
     );
-    if (!ok) return;
+    if (!ok || current?.list.list_id !== listId) return;
     if (result) {
       showMatches(result);
       byId('matches').firstElementChild.focus();
@@ -248,7 +387,7 @@ lock(editForm, async (input) => {
 for (const button of document.querySelectorAll('[data-close]')) {
   button.addEventListener('click', () => byId(button.dataset.close).close());
 }
-for (const dialog of [editDialog, duplicateDialog]) {
+for (const dialog of [editDialog, duplicateDialog, manageDialog, trashDialog]) {
   dialog.addEventListener('cancel', (event) => {
     if (dialog.querySelector('button:disabled')) event.preventDefault();
   });
