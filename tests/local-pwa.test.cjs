@@ -175,13 +175,13 @@ test('concurrent mutations use the latest records and preserve operation order',
   await create(page);
   await add(page, 'לחם');
   await page.evaluate(async () => {
-    const { openDatabase, reopen, updateItem } = await import('./db.js');
+    const { openDatabase, reopen, setItemCompleted, updateItem } = await import('./db.js');
     const first = await openDatabase();
     const second = await openDatabase();
     const { list, items: [item] } = await reopen(first);
     await Promise.all([
-      updateItem(first, list.list_id, item.item_id),
-      updateItem(second, list.list_id, item.item_id),
+      setItemCompleted(first, list.list_id, item.item_id, true),
+      setItemCompleted(second, list.list_id, item.item_id, false),
       updateItem(first, list.list_id, item.item_id, { ...item, quantity: 3 }, item),
       updateItem(second, list.list_id, item.item_id, { ...item, notes: 'דמה' }, item),
     ]);
@@ -198,6 +198,28 @@ test('concurrent mutations use the latest records and preserve operation order',
   assert.deepEqual(updates.slice(0, 2).map((op) => op.changes.completed), [true, false]);
   assert.equal(updates[2].changes.unit_id, 'piece');
   assert.equal(updates[3].changes.quantity, undefined);
+});
+
+test('checking an item in two tabs keeps it purchased and queues one change', async (t) => {
+  const { context, page } = await setup(t);
+  await create(page);
+  await add(page, 'לחם');
+  const second = await context.newPage();
+  // Keep the second tab on its existing view until it saves and refreshes.
+  await second.addInitScript(() => { delete window.BroadcastChannel; });
+  await second.goto(app);
+  const name = 'נרכש: לחם';
+  const staleCheckbox = second.getByRole('checkbox', { name });
+  await staleCheckbox.waitFor();
+  await page.getByRole('checkbox', { name }).click();
+  await page.getByText('נרכשו (1)', { exact: true }).waitFor();
+  assert.equal(await staleCheckbox.isChecked(), false);
+  await staleCheckbox.click();
+  await second.getByText('נרכשו (1)', { exact: true }).waitFor({ timeout: 5000 });
+  const { items: [item], operations } = await snapshot(second);
+  assert.equal(item.completed, true);
+  const updates = operations.filter((op) => op.type === 'UPDATE_ITEM');
+  assert.deepEqual(updates.map((op) => op.changes.completed), [true]);
 });
 
 test('relative manifest, static-only worker cache and offline editing in a new tab', async (t) => {
@@ -255,7 +277,7 @@ test('relative manifest, static-only worker cache and offline editing in a new t
   assert.equal(saved.operations.find((op) => op.sequence === 3).status, 'pending');
 });
 
-test('failed shell update preserves the old worker; a complete update waits', async (t) => {
+test('first shell failure is visible and retryable; a complete update waits', async (t) => {
   const { createServer } = require('node:http');
   const { readFile } = require('node:fs/promises');
   const { extname, join } = require('node:path');
@@ -266,15 +288,18 @@ test('failed shell update preserves the old worker; a complete update waits', as
   };
   const directory = new URL(app).pathname;
   let revision = '1';
-  let missingAsset = false;
+  let missingAsset = 'icon-maskable-512.png';
   const server = createServer(async (request, response) => {
     const path = new URL(request.url, app).pathname;
     const file = path === directory ? 'index.html' : path.slice(directory.length);
     try {
       if (!path.startsWith(directory) || !/^[\w.-]+$/.test(file) ||
-          (missingAsset && file === 'style.css')) throw new Error('missing');
+          file === missingAsset) throw new Error('missing');
       let bytes = await readFile(join(root, file));
-      if (file === 'sw.js') bytes = bytes.toString().replace("prefix + '1'", "prefix + '" + revision + "'");
+      if (file === 'sw.js') {
+        bytes = bytes.toString().replace(/const version = prefix \+ '\d+';/,
+          `const version = prefix + '${revision}';`);
+      }
       response.writeHead(200, { 'Content-Type': mime[extname(file)], 'Cache-Control': 'no-store' });
       response.end(bytes);
     } catch {
@@ -288,9 +313,14 @@ test('failed shell update preserves the old worker; a complete update waits', as
   const page = await context.newPage();
   const target = 'http://127.0.0.1:' + server.address().port + directory;
   await page.goto(target);
+  const preparationError = page.getByText(/לא ניתן להכין פתיחה ללא חיבור/);
+  await preparationError.waitFor({ timeout: 5000 });
   await create(page);
   await add(page, 'לחם');
+  missingAsset = null;
+  await page.reload();
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  assert.equal(await preparationError.isVisible(), false);
   await page.reload();
   assert.equal(await page.evaluate(() => Boolean(navigator.serviceWorker.controller)), true);
 
@@ -311,8 +341,9 @@ test('failed shell update preserves the old worker; a complete update waits', as
   }
 
   revision = '2';
-  missingAsset = true;
+  missingAsset = 'style.css';
   assert.equal(await update(), 'redundant');
+  assert.equal(await preparationError.isVisible(), false);
   assert.equal(await page.evaluate(async () => (await caches.keys()).length), 1);
   await context.setOffline(true);
   await page.reload();
@@ -320,7 +351,7 @@ test('failed shell update preserves the old worker; a complete update waits', as
   await context.setOffline(false);
 
   revision = '3';
-  missingAsset = false;
+  missingAsset = null;
   assert.equal(await update(), 'installed');
   await page.getByText(/גרסה חדשה מוכנה/).waitFor();
   const waiting = await page.evaluate(async () => {

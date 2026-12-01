@@ -1,4 +1,4 @@
-import { addItem, createList, openDatabase, reopen, updateItem } from './db.js';
+import { addItem, createList, openDatabase, reopen, setItemCompleted, updateItem } from './db.js';
 import { categories, units } from './catalog.js';
 
 const byId = (id) => document.getElementById(id);
@@ -75,8 +75,9 @@ function row(item) {
   toggle.dataset.item = item.item_id;
   toggle.setAttribute('aria-label', 'נרכש: ' + item.name);
   toggle.addEventListener('change', async () => {
+    const completed = toggle.checked;
     toggle.checked = item.completed;
-    await commit(() => updateItem(db, item.list_id, item.item_id));
+    await commit(() => setItemCompleted(db, item.list_id, item.item_id, completed));
   });
   label.append(toggle);
   const edit = element('button', item.name);
@@ -269,17 +270,24 @@ byId('retry').addEventListener('click', start);
 start();
 
 if ('serviceWorker' in navigator) {
+  const preparationError = byId('offline-error');
   navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
     .then((registration) => {
-      const showUpdate = () => { byId('update').hidden = !registration.waiting; };
-      showUpdate();
-      registration.addEventListener('updatefound', () => {
-        registration.installing?.addEventListener('statechange', showUpdate);
-      });
-      navigator.serviceWorker.addEventListener('controllerchange', showUpdate);
+      function showWorkerState() {
+        const installing = registration.installing;
+        const preparing = installing && installing.state !== 'redundant';
+        preparationError.hidden = Boolean(registration.active || registration.waiting || preparing);
+        byId('update').hidden = !registration.waiting;
+      }
+      function watchInstallation() {
+        registration.installing?.addEventListener('statechange', showWorkerState);
+        showWorkerState();
+      }
+      watchInstallation();
+      registration.addEventListener('updatefound', watchInstallation);
+      navigator.serviceWorker.addEventListener('controllerchange', showWorkerState);
     })
     .catch(() => {
-      byId('update').textContent = 'לא ניתן להכין פתיחה ללא חיבור. אפשר לנסות שוב בטעינה הבאה.';
-      byId('update').hidden = false;
+      preparationError.hidden = false;
     });
 }

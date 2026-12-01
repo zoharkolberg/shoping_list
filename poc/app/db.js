@@ -164,19 +164,30 @@ export function addItem(db, listId, input, choice) {
   });
 }
 
-export function updateItem(db, listId, itemId, input, original) {
-  const fields = input ? itemFields(input) : null;
+function changeItem(db, listId, itemId, getChanges) {
   return changeList(db, listId, (tx, read, done, list) => {
     read(tx.objectStore('items').get([...listKey(listId), itemId]), (item) => {
       if (!item || item.deleted) throw new Error('הפריט אינו זמין.');
-      const changes = fields
-        ? Object.fromEntries(Object.entries(fields).filter(([key, value]) => value !== original[key]))
-        : { completed: !item.completed };
-      if ('quantity' in changes || 'unit_id' in changes) {
-        changes.quantity = fields.quantity;
-        changes.unit_id = fields.unit_id;
-      }
+      const changes = getChanges(item);
       if (Object.keys(changes).length) writeItem(tx, list, item, changes);
     });
   });
+}
+
+export function setItemCompleted(db, listId, itemId, completed) {
+  return changeItem(db, listId, itemId, (item) => (
+    item.completed === completed ? {} : { completed }
+  ));
+}
+
+export function updateItem(db, listId, itemId, input, original) {
+  const fields = itemFields(input);
+  const changes = Object.fromEntries(
+    Object.entries(fields).filter(([key, value]) => value !== original[key]),
+  );
+  if ('quantity' in changes || 'unit_id' in changes) {
+    changes.quantity = fields.quantity;
+    changes.unit_id = fields.unit_id;
+  }
+  return changeItem(db, listId, itemId, () => changes);
 }
