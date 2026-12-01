@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#164c3e">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>רשימת קניות</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header><div class="frame">
+    <p class="mode">רשימת קניות מקומית</p>
+    <h1 id="heading">רשימת קניות</h1>
+  </div></header>
+  <main class="frame">
+    <p id="notice" role="status">פותחים את הרשימה…</p>
+    <p id="error" role="alert" hidden></p>
+    <button id="retry" type="button" hidden>ניסיון נוסף</button>
+    <p id="offline-error" role="status" hidden>לא ניתן להכין פתיחה ללא חיבור. אפשר לנסות שוב בטעינה הבאה.</p>
+    <p id="update" role="status" hidden>גרסה חדשה מוכנה. כדי לעדכן בזמן שנוח לך, סגרו את כל חלונות הרשימה ופתחו אותה מחדש.</p>
+    <form id="create" class="card" hidden>
+      <label for="list-name">שם הרשימה</label>
+      <input id="list-name" maxlength="100" required placeholder="למשל, קניות לשבת">
+      <button class="primary">יצירת רשימה</button>
+    </form>
+    <section id="shopping" aria-label="פריטי הרשימה" hidden>
+      <form id="add" class="card" novalidate>
+        <div class="quick">
+          <label for="add-name">שם הפריט</label>
+          <input id="add-name" name="name" maxlength="100" required placeholder="למשל, תפוחים">
+          <button class="primary">הוספה</button>
+        </div>
+        <details id="options">
+          <summary>פרטי הפריט</summary>
+          <div class="fields" id="add-fields"></div>
+        </details>
+      </form>
+      <div id="active"></div>
+      <details id="purchased" class="card">
+        <summary id="purchased-count">נרכשו (0)</summary>
+        <div id="completed"></div>
+      </details>
+    </section>
+  </main>
+  <dialog id="edit" aria-labelledby="edit-title">
+    <form id="edit-form">
+      <h2 id="edit-title">עריכת פריט</h2>
+      <label for="edit-name">שם הפריט</label>
+      <input id="edit-name" name="name" maxlength="100" required>
+      <div class="fields" id="edit-fields"></div>
+      <p id="edit-error" role="alert" hidden></p>
+      <div class="actions">
+        <button class="primary">שמירה</button>
+        <button type="button" data-close="edit">ביטול</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="duplicate" aria-labelledby="duplicate-title">
+    <h2 id="duplicate-title">פריט דומה ברשימה</h2>
+    <div id="matches"></div>
+    <p id="duplicate-error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" id="separate">הוספה בשורה נפרדת</button>
+      <button type="button" data-close="duplicate">ביטול</button>
+    </div>
+  </dialog>
+  <noscript>נדרש JavaScript כדי לפתוח את הרשימה המקומית.</noscript>
+</body>
+</html>
