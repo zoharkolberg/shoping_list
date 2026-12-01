@@ -31,9 +31,13 @@
       <form id="add" class="card" novalidate>
         <div class="quick">
           <label for="add-name">שם הפריט</label>
-          <input id="add-name" name="name" maxlength="100" required placeholder="למשל, תפוחים">
+          <input id="add-name" name="name" maxlength="100" required placeholder="למשל, תפוחים"
+            role="combobox" aria-autocomplete="list" aria-controls="product-suggestions"
+            aria-expanded="false" autocomplete="off">
           <button class="primary">הוספה</button>
         </div>
+        <div id="product-suggestions" role="listbox" aria-label="הצעות למוצרים" hidden></div>
+        <p id="catalog-error" role="status" hidden>קטלוג המוצרים אינו זמין כרגע. אפשר להוסיף פריטים ידנית.</p>
         <details id="options">
           <summary>פרטי הפריט</summary>
           <div class="fields" id="add-fields"></div>

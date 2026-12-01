@@ -222,6 +222,52 @@ test('checking an item in two tabs keeps it purchased and queues one change', as
   assert.deepEqual(updates.map((op) => op.changes.completed), [true]);
 });
 
+test('Hebrew product suggestions fill defaults and items appear in department order', async (t) => {
+  const { context, page } = await setup(t, 320);
+  page.setDefaultTimeout(5000);
+  await create(page);
+  const catalog = await (await context.request.get(app + 'products.json')).json();
+  assert.ok(catalog.length >= 200 && catalog.length <= 300);
+  assert.equal(new Set(catalog.map((product) => product.product_id)).size, catalog.length);
+
+  const input = page.getByRole('combobox', { name: 'שם הפריט', exact: true });
+  const menu = page.getByRole('listbox', { name: 'הצעות למוצרים' });
+  await input.fill('תירס');
+  await menu.getByRole('group', { name: 'קפואים' }).getByRole('option', { name: 'תירס קפוא' }).waitFor();
+  await menu.getByRole('group', { name: 'שימורים' }).getByRole('option', { name: 'תירס בשימורים' }).waitFor();
+  await input.press('ArrowDown');
+  assert.equal(await menu.locator('[aria-selected="true"]').innerText(), 'תירס קפוא');
+  await input.press('Enter');
+  assert.equal(await input.inputValue(), 'תירס קפוא');
+  assert.equal(await input.getAttribute('aria-expanded'), 'false');
+  assert.equal((await snapshot(page)).items.length, 0);
+  await input.press('Enter');
+  await page.getByRole('button', { name: 'עריכת תירס קפוא' }).waitFor();
+
+  await input.fill('תפוחים');
+  await menu.getByRole('option', { name: 'תפוח', exact: true }).click();
+  await input.press('Enter');
+  await page.getByRole('button', { name: 'עריכת תפוח', exact: true }).waitFor();
+  await input.fill('בננה');
+  await page.locator('#options summary').click();
+  const department = page.locator('#add').getByLabel('מחלקה');
+  assert.equal(await department.inputValue(), 'produce');
+  await department.selectOption('other');
+  await page.getByRole('button', { name: 'הוספה', exact: true }).click();
+  await page.getByRole('button', { name: 'עריכת בננה', exact: true }).waitFor();
+  await input.fill('מדבקות לסימון');
+  assert.equal(await menu.isVisible(), false);
+  await input.press('Enter');
+  await page.getByRole('button', { name: 'עריכת מדבקות לסימון' }).waitFor();
+
+  assert.deepEqual(await page.locator('#active h2').allTextContents(), ['ירקות ופירות', 'קפואים', 'אחר']);
+  const { items } = await snapshot(page);
+  const frozen = items.find((item) => item.name === 'תירס קפוא');
+  assert.equal(frozen.unit_id, 'bag');
+  assert.equal(items.find((item) => item.name === 'בננה').category_id, 'other');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+});
+
 test('relative manifest, static-only worker cache and offline editing in a new tab', async (t) => {
   const { context, page } = await setup(t);
   await create(page);
@@ -258,6 +304,7 @@ test('relative manifest, static-only worker cache and offline editing in a new t
   assert.deepEqual(shell, [
     'app.js', 'catalog.js', 'db.js', 'icon-192.png', 'icon-512.png',
     'icon-maskable-512.png', 'index.html', 'manifest.webmanifest', 'style.css',
+    'product-picker.js', 'products.json',
   ].map((path) => app + path).sort());
   await page.close();
   await context.setOffline(true);
@@ -275,6 +322,12 @@ test('relative manifest, static-only worker cache and offline editing in a new t
   const saved = await snapshot(offline);
   assert.equal(saved.items[0].quantity, 4);
   assert.equal(saved.operations.find((op) => op.sequence === 3).status, 'pending');
+  await offline.locator('#add-name').fill('ביצי חו');
+  await offline.getByRole('option', { name: 'ביצי חופש' }).click();
+  await offline.locator('#add-name').press('Enter');
+  await offline.getByRole('heading', { name: 'ביצים', exact: true }).waitFor();
+  const offlineItems = (await snapshot(offline)).items;
+  assert.equal(offlineItems.find((item) => item.name === 'ביצי חופש').unit_id, 'pack');
 });
 
 test('first shell failure is visible and retryable; a complete update waits', async (t) => {
@@ -284,7 +337,7 @@ test('first shell failure is visible and retryable; a complete update waits', as
   const root = join(__dirname, '../poc/app');
   const mime = {
     '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
-    '.png': 'image/png', '.webmanifest': 'application/manifest+json',
+    '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json',
   };
   const directory = new URL(app).pathname;
   let revision = '1';
