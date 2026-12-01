@@ -1,3 +1,5 @@
+import { categories as builtInCategories, units } from "./app/catalog.js";
+
 const drive = "https://www.googleapis.com/drive/v3/files";
 const sheets = "https://sheets.googleapis.com/v4/spreadsheets";
 const mime = "application/vnd.google-apps.spreadsheet";
@@ -128,6 +130,49 @@ function uniqueRows(rows, validId, duplicateCode) {
   });
 }
 
+function inventory(itemValues, categoryValues) {
+  const builtIn = id => Object.hasOwn(builtInCategories, id);
+  const categoryRows = uniqueRows(categoryValues, id => builtIn(id) || uuid(id), "schema");
+  requireValid(categoryRows.every(({ id, row }) => row.length === 4 && text(row[1]) &&
+    row[2] === builtIn(id) && typeof row[3] === "boolean"));
+  const byCategory = new Map(categoryRows.map(category => [category.id, category]));
+  requireValid(byCategory.get(otherCategory[0])?.row[3] === true);
+  const itemRows = uniqueRows(itemValues, uuid, "duplicateItem");
+  for (const item of itemRows) {
+    const { row } = item;
+    requireValid(row.length === 10 && text(row[1]) && Number.isFinite(row[2]) && row[2] > 0 &&
+      typeof row[3] === "string" && Object.hasOwn(units, row[3]) && typeof row[4] === "string" &&
+      (builtIn(row[4]) || uuid(row[4])) &&
+      typeof row[5] === "boolean" && typeof row[6] === "string" &&
+      timestamp(row[7]) && timestamp(row[8]) && typeof row[9] === "boolean");
+    const category = byCategory.get(identity(row[4]));
+    requireValid(category);
+    item.needsCategoryRepair = !category.row[3];
+    item.displayCategory = (category.row[3] ? category : byCategory.get(otherCategory[0])).row[1];
+  }
+  return { items: itemRows, categories: categoryRows };
+}
+
+function initialRows(snapshot) {
+  const { list, items, categories } = snapshot ?? {};
+  requireValid(list?.owned_by_me === true && list.list_type === "shopping" &&
+    !list.trashed_at && text(list.account_id) && uuid(list.list_id) &&
+    text(list.name) && list.name.length <= 100 && timestamp(list.created_at) &&
+    Array.isArray(items) && Array.isArray(categories), "input");
+  function values(tab, rows) {
+    return rows.map(row => {
+      requireValid(row?.account_id === list.account_id && row.list_id === list.list_id, "input");
+      return schemas[tab].map(field => row[field]);
+    });
+  }
+  const itemValues = values("Items", items);
+  const categoryValues = values("Categories", categories);
+  const validated = inventory(itemValues, categoryValues);
+  requireValid(validated.items.length === itemValues.length &&
+    validated.categories.length === categoryValues.length, "input");
+  return { items: itemValues, categories: categoryValues };
+}
+
 export async function assertAccount(request, account) {
   const identity = await request("https://openidconnect.googleapis.com/v1/userinfo");
   requireValid(identity.sub === account.id && identity.email === account.email, "wrongAccount");
@@ -199,29 +244,10 @@ export function shoppingSheets(request, pending, account) {
       uuid(meta.get("list_id")) && (!file.appProperties?.list_id || meta.get("list_id") === file.appProperties.list_id) &&
       meta.get("list_type") === "shopping" &&
       timestamp(meta.get("created_at")));
-    let categoryRows;
-    let itemRows;
+    let rows;
     try {
-      const items = rowsFor("Items", valueRanges[0]?.values);
-      const categories = rowsFor("Categories", valueRanges[1]?.values);
-      categoryRows = uniqueRows(categories, id => id === otherCategory[0] || uuid(id), "schema");
-      requireValid(categoryRows.every(({ id, row }) => row.length === 4 && text(row[1]) &&
-        row[2] === (id === otherCategory[0]) && typeof row[3] === "boolean"));
-      const byCategory = new Map(categoryRows.map(category => [category.id, category]));
-      requireValid(byCategory.get(otherCategory[0])?.row[3] === true);
-      itemRows = uniqueRows(items, uuid, "duplicateItem");
-      for (const item of itemRows) {
-        const { row } = item;
-        requireValid(row.length === 10 && text(row[1]) && Number.isFinite(row[2]) && row[2] > 0 &&
-          row[3] === syntheticUnit && typeof row[4] === "string" &&
-          (row[4] === otherCategory[0] || uuid(row[4])) &&
-          typeof row[5] === "boolean" && typeof row[6] === "string" &&
-          timestamp(row[7]) && timestamp(row[8]) && typeof row[9] === "boolean");
-        const category = byCategory.get(identity(row[4]));
-        requireValid(category);
-        item.needsCategoryRepair = !category.row[3];
-        item.displayCategory = (category.row[3] ? category : byCategory.get(otherCategory[0])).row[1];
-      }
+      rows = inventory(rowsFor("Items", valueRanges[0]?.values),
+        rowsFor("Categories", valueRanges[1]?.values));
     } catch (error) {
       error.listId = meta.get("list_id");
       throw error;
@@ -231,40 +257,53 @@ export function shoppingSheets(request, pending, account) {
         list_id: meta.get("list_id"),
       },
     };
-    return { file: validated, items: itemRows, categories: categoryRows, metadata: meta };
+    return { file: validated, ...rows, metadata: meta };
   }
 
   function writeValues(id, data) {
     return request(spreadsheet(id) + "/values:batchUpdate", "POST", { valueInputOption: "RAW", data });
   }
 
-  function checkInitialSnapshot(snapshot, createdAt) {
-    requireValid(snapshot.items.length === 0 && snapshot.categories.length === 1 &&
-      otherCategory.every((value, index) => snapshot.categories[0].row[index] === value) &&
-      (!createdAt || snapshot.metadata.get("created_at") === createdAt), "initializing");
+  function checkInitialSnapshot(snapshot, operation) {
+    function matches(actual, expected) {
+      return actual.length === expected.length && expected.every((row, index) =>
+        row.every((value, column) => value === actual[index].row[column]));
+    }
+    const initial = operation.initial ?? { items: [], categories: [otherCategory] };
+    requireValid(matches(snapshot.items, initial.items) && matches(snapshot.categories, initial.categories) &&
+      (!operation.createdAt || snapshot.metadata.get("created_at") === operation.createdAt), "initializing");
   }
 
   async function initialize(file, operation) {
     const id = file.id;
     const layouts = await structure(id);
     requireValid(layouts.length === 1 && layouts[0].sheetType === "GRID");
+    const initial = operation.initial ?? { items: [], categories: [otherCategory] };
+    const itemGrid = initial.items.length >= 1000 ? { rowCount: initial.items.length + 1 } : null;
     await request(spreadsheet(id) + ":batchUpdate", "POST", { requests: [
       { updateSheetProperties: {
-        properties: { sheetId: layouts[0].sheetId, title: "Items" }, fields: "title",
+        properties: { sheetId: layouts[0].sheetId, title: "Items", ...(itemGrid && { gridProperties: itemGrid }) },
+        fields: itemGrid ? "title,gridProperties.rowCount" : "title",
       } },
-      ...tabs.slice(1).map(title => ({ addSheet: { properties: { title } } })),
+      ...tabs.slice(1).map(title => {
+        const properties = { title };
+        if (title === "Categories" && initial.categories.length >= 1000) {
+          properties.gridProperties = { rowCount: initial.categories.length + 1, columnCount: 4 };
+        }
+        return { addSheet: { properties } };
+      }),
     ] });
-    operation.createdAt = new Date().toISOString();
+    operation.createdAt ??= new Date().toISOString();
     const metadata = [
       ...Object.entries(properties), ["list_id", file.appProperties.list_id],
       ["list_type", "shopping"], ["created_at", operation.createdAt],
     ];
     await writeValues(id, [
-      { range: "Items!A1:J1", values: [schemas.Items] },
-      { range: "Categories!A1:D2", values: [schemas.Categories, otherCategory] },
+      { range: "Items!A1:J" + (initial.items.length + 1), values: [schemas.Items, ...initial.items] },
+      { range: "Categories!A1:D" + (initial.categories.length + 1), values: [schemas.Categories, ...initial.categories] },
       { range: "Metadata!A1:B6", values: [schemas.Metadata, ...metadata] },
     ]);
-    checkInitialSnapshot(await read(file), operation.createdAt);
+    checkInitialSnapshot(await read(file), operation);
     await markReady(file);
   }
 
@@ -397,7 +436,7 @@ export function shoppingSheets(request, pending, account) {
         }
         throw error;
       });
-      checkInitialSnapshot(snapshot, operation.createdAt);
+      checkInitialSnapshot(snapshot, operation);
       if (initializing) {
         requireValid(file.capabilities?.canEdit === true, "readOnly");
         await assertAccount(request, account);
@@ -450,14 +489,20 @@ export function shoppingSheets(request, pending, account) {
     }
   }
 
-  async function create() {
-    const listId = crypto.randomUUID();
-    const operation = { type: "create", listId };
+  async function createCloudList(operation, name) {
+    const { listId } = operation;
     const appProperties = { ...properties, list_id: listId, initialization_status: "initializing" };
     await assertAccount(request, account);
     return mutate(operation, async () => {
+      if (operation.initial) {
+        const existing = matchingFiles(await listFiles(), listId);
+        if (existing.length) {
+          operation.createAccepted = true;
+          return;
+        }
+      }
       const file = await request(query(drive, { fields }), "POST", {
-        name: prefix + listId, mimeType: mime, appProperties, writersCanShare: false,
+        name: prefix + name, mimeType: mime, appProperties, writersCanShare: false,
       });
       operation.createAccepted = true;
       fileInfo(file, "initializing", true);
@@ -467,6 +512,17 @@ export function shoppingSheets(request, pending, account) {
       requireValid(matches.every(match => match.id === file.id), "duplicateList");
       await initialize(file, operation);
     });
+  }
+
+  function create() {
+    const listId = crypto.randomUUID();
+    return createCloudList({ type: "create", listId }, listId);
+  }
+
+  function createFromSnapshot(snapshot) {
+    const initial = initialRows(snapshot);
+    const { list_id: listId, created_at: createdAt, name } = snapshot.list;
+    return createCloudList({ type: "create", listId, createdAt, initial }, name);
   }
 
   async function append(id, expectedListId) {
@@ -499,5 +555,5 @@ export function shoppingSheets(request, pending, account) {
       ]));
   }
 
-  return { discover, load, create, append, update, reconcile, diagnose, selected, getFile };
+  return { discover, load, create, createFromSnapshot, append, update, reconcile, diagnose, selected, getFile };
 }
