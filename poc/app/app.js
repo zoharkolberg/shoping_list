@@ -1,5 +1,6 @@
 import { addItem, createList, openDatabase, reopen, setItemCompleted, updateItem } from './db.js';
 import { categories, units } from './catalog.js';
+import { attachProductPicker } from './product-picker.js';
 
 const byId = (id) => document.getElementById(id);
 const addForm = byId('add');
@@ -46,6 +47,7 @@ function addFields(container) {
 
 addFields(byId('add-fields'));
 addFields(byId('edit-fields'));
+attachProductPicker(addForm);
 
 function showError(id, error) {
   const node = byId(id);

@@ -1,8 +1,9 @@
 // Change the version on every shell change. The old worker keeps its own complete shell.
 const prefix = 'shopping-list-local-shell:' + self.registration.scope + ':';
-const version = prefix + '2';
+const version = prefix + '3';
 const assets = [
-  'index.html', 'style.css', 'app.js', 'db.js', 'catalog.js', 'manifest.webmanifest',
+  'index.html', 'style.css', 'app.js', 'db.js', 'catalog.js', 'product-picker.js', 'products.json',
+  'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
 ].map((path) => new URL(path, self.registration.scope).href);
 const [entry] = assets;
