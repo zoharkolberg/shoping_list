@@ -64,11 +64,27 @@ function transact(db, names, mode, work) {
 
 const listKey = (listId) => [ACCOUNT, listId];
 
-export function reopen(db) {
+export function browseLists(db) {
   return transact(db, ['lists', 'items'], 'readonly', (tx, read, done) => {
     read(tx.objectStore('lists').index('account').getAll(ACCOUNT), (lists) => {
-      const [list] = lists;
-      if (!list) {
+      const items = tx.objectStore('items').index('list');
+      done(lists);
+      for (const list of lists) {
+        if (list.trashed_at) continue;
+        read(items.getAll(listKey(list.list_id)), (entries) => {
+          const available = entries.filter((item) => !item.deleted);
+          list.completedCount = available.filter((item) => item.completed).length;
+          list.openCount = available.length - list.completedCount;
+        });
+      }
+    });
+  });
+}
+
+export function reopen(db, listId) {
+  return transact(db, ['lists', 'items'], 'readonly', (tx, read, done) => {
+    read(tx.objectStore('lists').get(listKey(listId)), (list) => {
+      if (!list || list.trashed_at) {
         done(null);
         return;
       }
@@ -89,28 +105,71 @@ function enqueue(tx, list, type, target, base_values, changes) {
   });
 }
 
-export function createList(db, name) {
-  name = name.trim();
+function validateListName(input) {
+  const name = input.trim();
   if (!name || name.length > 100) throw new Error('יש להזין שם רשימה באורך של עד 100 תווים.');
-  return transact(db, ['lists', 'categories', 'operations'], 'readwrite', (tx, read) => {
-    read(tx.objectStore('lists').index('account').getKey(ACCOUNT), (existing) => {
-      if (existing) return;
-      const list_id = crypto.randomUUID();
-      const created_at = new Date().toISOString();
-      const list = {
-        account_id: ACCOUNT, list_id, name, list_type: 'shopping', created_at,
-        owned_by_me: true, can_edit: true, cache_ready: true, sequence: 0,
-        last_opened_at: created_at,
-      };
-      const initialCategories = Object.entries(categories).map(([category_id, name]) => ({
-        account_id: ACCOUNT, list_id, category_id, name, is_builtin: true, active: true,
-      }));
-      for (const category of initialCategories) tx.objectStore('categories').add(category);
-      enqueue(tx, list, 'CREATE_LIST', list_id, {}, {
-        name, list_type: list.list_type, created_at,
-        categories: initialCategories.map(({ category_id, name, is_builtin, active }) =>
-          ({ category_id, name, is_builtin, active })),
-      });
+  return name;
+}
+
+export function createList(db, input) {
+  const name = validateListName(input);
+  return transact(db, ['lists', 'categories', 'operations'], 'readwrite', (tx, read, done) => {
+    const list_id = crypto.randomUUID();
+    const created_at = new Date().toISOString();
+    const list = {
+      account_id: ACCOUNT, list_id, name, list_type: 'shopping', created_at,
+      owned_by_me: true, can_edit: true, cache_ready: true, sequence: 0,
+      last_opened_at: created_at,
+    };
+    const initialCategories = Object.entries(categories).map(([category_id, name]) => ({
+      account_id: ACCOUNT, list_id, category_id, name, is_builtin: true, active: true,
+    }));
+    for (const category of initialCategories) tx.objectStore('categories').add(category);
+    enqueue(tx, list, 'CREATE_LIST', list_id, {}, {
+      name, list_type: list.list_type, created_at,
+      categories: initialCategories.map(({ category_id, name, is_builtin, active }) =>
+        ({ category_id, name, is_builtin, active })),
+    });
+    done(list_id);
+  });
+}
+
+function manageList(db, listId, change) {
+  return transact(db, ['lists', 'operations'], 'readwrite', (tx, read) => {
+    read(tx.objectStore('lists').get(listKey(listId)), (list) => {
+      if (!list?.owned_by_me) throw new Error('הרשימה אינה זמינה לניהול.');
+      change(tx, read, list);
+    });
+  });
+}
+
+export function renameList(db, listId, input) {
+  const name = validateListName(input);
+  return manageList(db, listId, (tx, read, list) => {
+    if (list.trashed_at) throw new Error('כדי לשנות שם, יש לשחזר את הרשימה מסל המחזור.');
+    if (name !== list.name) {
+      enqueue(tx, { ...list, name }, 'RENAME_LIST', listId, { name: list.name }, { name });
+    }
+  });
+}
+
+export function trashList(db, listId) {
+  return manageList(db, listId, (tx, read, list) => {
+    if (list.trashed_at) return;
+    const trashed_at = new Date().toISOString();
+    enqueue(tx, { ...list, trashed_at }, 'DELETE_LIST', listId, { trashed_at: null }, { trashed_at });
+  });
+}
+
+export function restoreList(db, listId) {
+  return manageList(db, listId, (tx, read, list) => {
+    if (!list.trashed_at) return;
+    const operations = tx.objectStore('operations');
+    read(operations.index('status').getAll([ACCOUNT, listId, 'pending']), (pending) => {
+      const deletion = pending.find((operation) => operation.type === 'DELETE_LIST');
+      if (!deletion) throw new Error('לא ניתן לשחזר את הרשימה כרגע.');
+      operations.put({ ...deletion, status: 'cancelled' });
+      tx.objectStore('lists').put({ ...list, trashed_at: null });
     });
   });
 }
@@ -131,7 +190,7 @@ function writeItem(tx, list, previous, changes) {
 function changeList(db, listId, change) {
   return transact(db, ['lists', 'items', 'operations'], 'readwrite', (tx, read, done) => {
     read(tx.objectStore('lists').get(listKey(listId)), (list) => {
-      if (!list) throw new Error('הרשימה אינה זמינה. יש לפתוח אותה מחדש.');
+      if (!list || list.trashed_at) throw new Error('הרשימה אינה זמינה. יש לפתוח אותה מחדש.');
       change(tx, read, done, list);
     });
   });

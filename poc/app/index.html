@@ -14,7 +14,7 @@
 <body>
   <header><div class="frame">
     <p class="mode">רשימת קניות מקומית</p>
-    <h1 id="heading">רשימת קניות</h1>
+    <h1 id="heading" tabindex="-1">הרשימות שלי</h1>
   </div></header>
   <main class="frame">
     <p id="notice" role="status">פותחים את הרשימה…</p>
@@ -22,12 +22,23 @@
     <button id="retry" type="button" hidden>ניסיון נוסף</button>
     <p id="offline-error" role="status" hidden>לא ניתן להכין פתיחה ללא חיבור. אפשר לנסות שוב בטעינה הבאה.</p>
     <p id="update" role="status" hidden>גרסה חדשה מוכנה. כדי לעדכן בזמן שנוח לך, סגרו את כל חלונות הרשימה ופתחו אותה מחדש.</p>
-    <form id="create" class="card" hidden>
-      <label for="list-name">שם הרשימה</label>
-      <input id="list-name" maxlength="100" required placeholder="למשל, קניות לשבת">
-      <button class="primary">יצירת רשימה</button>
-    </form>
+    <section id="list-overview" aria-label="ניהול רשימות" hidden>
+      <ul id="saved-lists" class="list-overview"></ul>
+      <form id="create" class="card">
+        <label for="list-name">שם הרשימה</label>
+        <input id="list-name" name="name" maxlength="100" required placeholder="למשל, קניות לשבת">
+        <button class="primary">יצירת רשימה</button>
+      </form>
+      <details id="trash" class="card" hidden>
+        <summary id="trash-count">סל המחזור</summary>
+        <ul id="trashed-lists" class="list-overview"></ul>
+      </details>
+    </section>
     <section id="shopping" aria-label="פריטי הרשימה" hidden>
+      <nav class="list-navigation" aria-label="ניווט ברשימות">
+        <button id="all-lists" type="button">כל הרשימות</button>
+        <button id="manage-list" type="button">ניהול רשימה</button>
+      </nav>
       <form id="add" class="card" novalidate>
         <div class="quick">
           <label for="add-name">שם הפריט</label>
@@ -50,6 +61,30 @@
       </details>
     </section>
   </main>
+  <dialog id="manage" aria-labelledby="manage-title">
+    <form id="manage-form">
+      <h2 id="manage-title">ניהול רשימה</h2>
+      <label for="manage-name">שם חדש לרשימה</label>
+      <input id="manage-name" name="name" maxlength="100" required>
+      <p id="manage-error" role="alert" hidden></p>
+      <div class="actions">
+        <button class="primary">שמירת שם</button>
+        <button type="button" id="show-trash">העברה לסל המחזור</button>
+        <button type="button" data-close="manage">ביטול</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="confirm-trash" aria-labelledby="confirm-trash-title">
+    <form id="trash-form">
+      <h2 id="confirm-trash-title">העברה לסל המחזור</h2>
+      <p id="confirm-trash-description"></p>
+      <p id="trash-error" role="alert" hidden></p>
+      <div class="actions">
+        <button>העברה לסל המחזור</button>
+        <button type="button" autofocus data-close="confirm-trash">ביטול</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="edit" aria-labelledby="edit-title">
     <form id="edit-form">
       <h2 id="edit-title">עריכת פריט</h2>

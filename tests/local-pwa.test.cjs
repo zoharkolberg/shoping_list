@@ -24,10 +24,15 @@ async function setup(t, width = 390) {
   return { context, page };
 }
 
-async function create(page) {
-  await page.getByLabel('שם הרשימה').fill(listName);
+async function create(page, name = listName) {
+  await page.getByLabel('שם הרשימה').fill(name);
   await page.getByRole('button', { name: 'יצירת רשימה' }).click();
-  await page.getByRole('heading', { name: listName }).waitFor();
+  await page.getByRole('heading', { name, exact: true }).waitFor();
+}
+
+async function openList(page, name = listName) {
+  await page.getByRole('button', { name: 'פתיחת ' + name, exact: true }).click();
+  await page.getByRole('heading', { name, exact: true }).waitFor();
 }
 
 async function add(page, name) {
@@ -178,7 +183,7 @@ test('concurrent mutations use the latest records and preserve operation order',
     const { openDatabase, reopen, setItemCompleted, updateItem } = await import('./db.js');
     const first = await openDatabase();
     const second = await openDatabase();
-    const { list, items: [item] } = await reopen(first);
+    const { list, items: [item] } = await reopen(first, location.hash.slice('#list='.length));
     await Promise.all([
       setItemCompleted(first, list.list_id, item.item_id, true),
       setItemCompleted(second, list.list_id, item.item_id, false),
@@ -207,7 +212,7 @@ test('checking an item in two tabs keeps it purchased and queues one change', as
   const second = await context.newPage();
   // Keep the second tab on its existing view until it saves and refreshes.
   await second.addInitScript(() => { delete window.BroadcastChannel; });
-  await second.goto(app);
+  await second.goto(page.url());
   const name = 'נרכש: לחם';
   const staleCheckbox = second.getByRole('checkbox', { name });
   await staleCheckbox.waitFor();
@@ -268,6 +273,64 @@ test('Hebrew product suggestions fill defaults and items appear in department or
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
 });
 
+test('legacy lists can be opened, renamed, trashed, restored and kept separate from new lists', async (t) => {
+  const { page } = await setup(t, 320);
+  const legacyId = await page.evaluate(async () => {
+    const { openDatabase } = await import('./db.js');
+    const db = await openDatabase();
+    const account_id = 'local-fixture:task-006';
+    const list_id = crypto.randomUUID();
+    const item_id = crypto.randomUUID();
+    const created_at = new Date().toISOString();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(['lists', 'items'], 'readwrite');
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+      tx.objectStore('lists').add({ account_id, list_id, name: 'רשימה ותיקה', list_type: 'shopping',
+        created_at, owned_by_me: true, can_edit: true, cache_ready: true, sequence: 2 });
+      tx.objectStore('items').add({ account_id, list_id, item_id, name: 'לחם',
+        created_at, quantity: 1, unit_id: 'piece', category_id: 'other', notes: '', completed: false });
+    });
+    db.close();
+    return list_id;
+  });
+  await page.reload();
+  await openList(page, 'רשימה ותיקה');
+  await page.getByRole('button', { name: 'עריכת לחם' }).waitFor();
+  await page.getByRole('button', { name: 'כל הרשימות' }).click();
+  await create(page, 'רשימה חדשה');
+  await add(page, 'חלב');
+  await page.getByRole('button', { name: 'כל הרשימות' }).click();
+  await page.getByRole('button', { name: 'ניהול רשימה ותיקה', exact: true }).click();
+  await page.getByLabel('שם חדש לרשימה').fill('קניות לסוף השבוע');
+  await page.getByRole('button', { name: 'שמירת שם' }).click();
+  await openList(page, 'קניות לסוף השבוע');
+  assert.equal(await page.getByRole('button', { name: 'עריכת חלב', exact: true }).count(), 0);
+  const oldUrl = page.url();
+  await page.getByRole('button', { name: 'ניהול רשימה', exact: true }).click();
+  await page.getByRole('button', { name: 'העברה לסל המחזור' }).click();
+  await page.getByRole('button', { name: 'ביטול', exact: true }).click();
+  await page.getByRole('button', { name: 'עריכת לחם' }).waitFor();
+  await page.getByRole('button', { name: 'ניהול רשימה', exact: true }).click();
+  await page.getByRole('button', { name: 'העברה לסל המחזור' }).click();
+  await page.getByRole('button', { name: 'העברה לסל המחזור' }).click();
+  await page.getByRole('heading', { name: 'הרשימות שלי' }).waitFor();
+  await page.goto(oldUrl);
+  await page.getByRole('heading', { name: 'הרשימות שלי' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'פתיחת קניות לסוף השבוע' }).count(), 0);
+  await page.getByText('סל המחזור (1)', { exact: true }).click();
+  await page.getByRole('button', { name: 'שחזור קניות לסוף השבוע' }).click();
+  await openList(page, 'קניות לסוף השבוע');
+  await page.getByRole('button', { name: 'עריכת לחם' }).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  const { lists, items, operations } = await snapshot(page);
+  assert.equal(lists.length, 2);
+  assert.equal(items.find((item) => item.name === 'לחם').list_id, legacyId);
+  assert.deepEqual(operations.filter((op) => op.list_id === legacyId)
+    .sort((a, b) => a.sequence - b.sequence).map((op) => [op.type, op.status]),
+  [['RENAME_LIST', 'pending'], ['DELETE_LIST', 'cancelled']]);
+});
+
 test('relative manifest, static-only worker cache and offline editing in a new tab', async (t) => {
   const { context, page } = await setup(t);
   await create(page);
@@ -311,7 +374,7 @@ test('relative manifest, static-only worker cache and offline editing in a new t
   const offline = await context.newPage();
   await offline.goto(app);
   assert.equal(await offline.evaluate(() => Boolean(navigator.serviceWorker.controller)), true);
-  await offline.getByRole('heading', { name: listName }).waitFor();
+  await openList(offline);
   await offline.getByRole('button', { name: 'עריכת לחם' }).click();
   const edit = offline.getByRole('dialog');
   await edit.getByLabel('כמות').fill('4');
@@ -416,6 +479,7 @@ test('first shell failure is visible and retryable; a complete update waits', as
   await page.close();
   const reopened = await context.newPage();
   await reopened.goto(target);
+  await openList(reopened);
   await reopened.getByRole('button', { name: 'עריכת תפוח' }).waitFor();
   assert.equal((await snapshot(reopened)).operations.length, 3);
   await reopened.waitForFunction(async () => (await caches.keys()).every((key) => key.endsWith(':3')));
