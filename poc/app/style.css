@@ -148,7 +148,8 @@ dialog::backdrop { background: #102a23a6; }
 #purchase-feedback span, #removal-feedback span { min-inline-size: 0; overflow-wrap: anywhere; }
 #purchase-feedback button, #removal-feedback button { background: var(--paper); }
 #reset-purchased { margin-block-end: .75rem; }
-#remove-item, #show-trash, #trash-form button:not([data-close]) { background: #fae8df; color: #803a24; }
+#remove-item, #show-trash, #trash-form button:not([data-close]),
+.delete-trashed-list, #delete-list-form button:not([data-close]) { background: #fae8df; color: #803a24; }
 @media (max-width: 23rem) {
   #create { grid-template-columns: 1fr; }
   .card, dialog { padding-inline: .75rem; }
