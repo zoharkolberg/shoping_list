@@ -90,7 +90,10 @@ main { padding-block: .85rem max(2rem, env(safe-area-inset-bottom)); }
 .quick { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem .5rem; }
 #product-suggestions { max-block-size: 13rem; overflow: auto; margin-block-start: .45rem; border: 1px solid var(--line); border-radius: .7rem; }
 .suggestion-category { margin: 0; padding: .3rem .75rem; background: var(--mint); color: var(--green); font-size: .85rem; font-weight: 700; }
-#product-suggestions [role="option"] { display: flex; align-items: center; min-block-size: 44px; padding: .45rem .75rem; cursor: pointer; }
+#product-suggestions [role="option"] {
+  display: flex; align-items: center; inline-size: 100%; min-block-size: 44px; padding: .45rem .75rem;
+  border: 0; border-radius: 0; background: transparent; color: inherit; font-weight: inherit; text-align: start;
+}
 #product-suggestions [role="option"]:hover, #product-suggestions [aria-selected="true"] { background: #d9e9dc; }
 input, select, textarea, button, summary { font: inherit; }
 input, select, textarea, button {

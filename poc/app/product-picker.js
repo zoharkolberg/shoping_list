@@ -67,7 +67,9 @@ export function attachProductPicker(form) {
       heading.textContent = title;
       group.append(heading);
       for (const { product } of groupMatches) {
-        const option = document.createElement('div');
+        const option = document.createElement('button');
+        option.type = 'button';
+        option.tabIndex = -1;
         option.id = 'product-option-' + options.length;
         option.setAttribute('role', 'option');
         option.setAttribute('aria-selected', 'false');
@@ -91,7 +93,8 @@ export function attachProductPicker(form) {
   for (const field of Object.keys(defaults)) {
     form.elements.namedItem(field).addEventListener('change', () => overrides.add(field));
   }
-  menu.addEventListener('pointerdown', (event) => event.preventDefault());
+  // Keep focus on the combobox without cancelling the touch gesture.
+  menu.addEventListener('mousedown', (event) => event.preventDefault());
   form.addEventListener('focusout', (event) => {
     if (!form.contains(event.relatedTarget)) closeMenu();
   });
