@@ -130,7 +130,22 @@ summary { min-block-size: 44px; padding-block: .62rem; color: var(--green); }
 dialog { inline-size: min(29rem, calc(100% - 1.5rem)); max-block-size: 88vh; max-block-size: 88dvh; overflow: auto; color: inherit; box-shadow: 0 18px 70px #112d2638; }
 dialog::backdrop { background: #102a23a6; }
 .actions, #matches { display: flex; flex-wrap: wrap; gap: .5rem; margin-block-start: 1rem; }
-#show-trash, #trash-form button:not([data-close]) { background: #fae8df; color: #803a24; }
+#shopping-progress { color: var(--muted); font-weight: 650; }
+#purchase-feedback, #removal-feedback > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-block: .65rem;
+  padding: .45rem .8rem;
+  border-radius: .8rem;
+  background: var(--mint);
+}
+#purchase-feedback span, #removal-feedback span { min-inline-size: 0; overflow-wrap: anywhere; }
+#purchase-feedback button, #removal-feedback button { background: var(--paper); }
+#reset-purchased { margin-block-end: .75rem; }
+#remove-item, #show-trash, #trash-form button:not([data-close]) { background: #fae8df; color: #803a24; }
 @media (max-width: 23rem) {
   #create { grid-template-columns: 1fr; }
   .card, dialog { padding-inline: .75rem; }
