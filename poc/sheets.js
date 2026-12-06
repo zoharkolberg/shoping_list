@@ -495,7 +495,12 @@ export function shoppingSheets(request, pending, account) {
     await assertAccount(request, account);
     return mutate(operation, async () => {
       if (operation.initial) {
-        const existing = matchingFiles(await listFiles(), listId);
+        const files = await listFiles().catch(error => {
+          // Discovery precedes the Drive write, so this attempt is safe to retry.
+          error.writeOutcome = "notSent";
+          throw error;
+        });
+        const existing = matchingFiles(files, listId);
         if (existing.length) {
           operation.createAccepted = true;
           return;
