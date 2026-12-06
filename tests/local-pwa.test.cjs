@@ -1,4 +1,4 @@
-const { chromium } = require('playwright');
+const { chromium, webkit } = require('playwright');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -8,7 +8,9 @@ const listName = 'קניות לדוגמה';
 let browser;
 
 test.before(async () => {
-  browser = await chromium.launch({ executablePath: process.env.POC_CHROMIUM });
+  browser = process.env.POC_BROWSER === 'webkit'
+    ? await webkit.launch()
+    : await chromium.launch({ executablePath: process.env.POC_CHROMIUM });
 });
 test.after(async () => browser?.close());
 
@@ -483,4 +485,54 @@ test('first shell failure is visible and retryable; a complete update waits', as
   await reopened.getByRole('button', { name: 'עריכת תפוח' }).waitFor();
   assert.equal((await snapshot(reopened)).operations.length, 3);
   await reopened.waitForFunction(async () => (await caches.keys()).every((key) => key.endsWith(':3')));
+});
+
+test('project root opens the shopping application', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(new URL('../../', app).href);
+  await page.waitForURL(app);
+  await page.getByRole('heading', { name: 'הרשימות שלי' }).waitFor();
+});
+
+test('purchase feedback, removal undo and reset persist across reload', async (t) => {
+  const { page } = await setup(t);
+  await create(page);
+  await add(page, 'מלפפון');
+  await add(page, 'אגס');
+  const progress = (count, total) =>
+    page.locator('#shopping-progress', { hasText: 'נרכשו ' + count + ' מתוך ' + total }).waitFor();
+  const toggle = (name) => page.getByRole('checkbox', { name: 'נרכש: ' + name, exact: true });
+  await progress(0, 2);
+  await toggle('מלפפון').click();
+  await progress(1, 2);
+  await page.locator('#undo-purchase').click();
+  await progress(0, 2);
+
+  await page.getByRole('button', { name: 'עריכת אגס' }).click();
+  await page.locator('#remove-item').click();
+  await page.locator('#remove-form').getByRole('button', { name: 'הסרה', exact: true }).click();
+  await progress(0, 1);
+  await page.locator('#removal-feedback button').click();
+  await progress(0, 2);
+  const state = await snapshot(page);
+  assert.equal(state.items.filter((item) => !item.deleted).length, 2);
+  assert.equal(state.operations.find((op) => op.type === 'DELETE_ITEM').status, 'cancelled');
+
+  await toggle('אגס').click();
+  await progress(1, 2);
+  await toggle('מלפפון').click();
+  await progress(2, 2);
+  await page.locator('#purchased-count').click();
+  await page.locator('#reset-purchased').click();
+  await page.locator('#reset-form').getByRole('button', { name: 'ביטול' }).click();
+  await progress(2, 2);
+  await page.locator('#reset-purchased').click();
+  await page.locator('#reset-form').getByRole('button', { name: 'החזרה לרשימה' }).click();
+  await progress(0, 2);
+  await page.reload();
+  await progress(0, 2);
+  const after = await snapshot(page);
+  assert.equal(after.operations.filter((op) => op.type === 'RESET_COMPLETED').length, 1);
+  assert.ok(after.items.every((item) => !item.completed && !item.deleted));
 });
