@@ -152,7 +152,9 @@ test('data and outbox abort together, preserve form input, and retry', async (t)
   await page.getByLabel('שם הרשימה').fill(listName);
   await page.getByRole('button', { name: 'יצירת רשימה' }).click();
   await page.getByRole('alert').waitFor();
-  assert.deepEqual(await snapshot(page), { accounts: [], lists: [], items: [], operations: [] });
+  assert.deepEqual(await snapshot(page), {
+    accounts: [], lists: [], items: [], categories: [], operations: [], conflicts: [],
+  });
   await page.evaluate(() => { window.failOutbox = false; });
   await create(page);
   const before = await snapshot(page);
