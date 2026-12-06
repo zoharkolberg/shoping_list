@@ -1,6 +1,6 @@
 import {
-  addItem, browseLists, createList, openDatabase, renameList, reopen, restoreList, setItemCompleted,
-  trashList, updateItem,
+  addItem, browseLists, createList, openDatabase, removeItem, renameList, resetPurchased, reopen, restoreList, setItemCompleted,
+  trashList, undoRemoveItem, updateItem,
 } from './db.js';
 import { categories, units } from './catalog.js';
 import { attachProductPicker } from './product-picker.js';
@@ -19,6 +19,10 @@ let current;
 let editing;
 let duplicateInput;
 let managedList;
+const removeDialog = byId('confirm-remove');
+const resetDialog = byId('confirm-reset');
+let resetSelection;
+let recentPurchase;
 let refreshRevision = 0;
 
 function element(tag, text) {
@@ -86,7 +90,16 @@ function row(item) {
   toggle.addEventListener('change', async () => {
     const completed = toggle.checked;
     toggle.checked = item.completed;
-    await commit(() => setItemCompleted(db, item.list_id, item.item_id, completed));
+    toggle.disabled = true;
+    try {
+      const { ok } = await commit(() => setItemCompleted(db, item.list_id, item.item_id, completed));
+      if (ok && completed && current?.list.list_id === item.list_id) {
+        recentPurchase = item.item_id;
+        renderPurchaseFeedback();
+      }
+    } finally {
+      toggle.disabled = false;
+    }
   });
   label.append(toggle);
   const edit = element('button', item.name);
@@ -124,9 +137,18 @@ function listButton(label, action) {
   return button;
 }
 
+function renderPurchaseFeedback() {
+  const item = current?.items.find((entry) =>
+    entry.item_id === recentPurchase && entry.completed && !entry.deleted);
+  if (!item) recentPurchase = null;
+  byId('purchase-feedback').hidden = !item;
+  byId('purchase-message').textContent = item ? 'סומן כנרכש: ' + item.name : '';
+}
+
 function renderOverview(lists) {
+  recentPurchase = null;
   if (current) {
-    for (const dialog of [manageDialog, trashDialog, editDialog, duplicateDialog]) dialog.close();
+    for (const dialog of [manageDialog, trashDialog, editDialog, duplicateDialog, removeDialog, resetDialog]) dialog.close();
   }
   current = null;
   byId('list-overview').hidden = false;
@@ -170,6 +192,10 @@ function renderList(snapshot) {
   if (current?.list.list_id !== snapshot.list.list_id) {
     clearAdd();
     purchased.open = false;
+    recentPurchase = null;
+    removeDialog.close();
+    resetDialog.close();
+    byId('removal-feedback').replaceChildren();
     editDialog.close();
     duplicateDialog.close();
   }
@@ -177,10 +203,13 @@ function renderList(snapshot) {
   byId('list-overview').hidden = true;
   byId('shopping').hidden = false;
   byId('heading').textContent = current.list.name;
+  renderPurchaseFeedback();
   const focused = document.activeElement;
   const items = current.items.filter((item) => !item.deleted);
   const active = items.filter((item) => !item.completed);
   const completed = items.filter((item) => item.completed);
+  byId('shopping-progress').textContent = 'נרכשו ' + completed.length + ' מתוך ' + items.length;
+  byId('reset-purchased').hidden = !completed.length;
   renderGroups(byId('active'), active);
   if (!active.length) byId('active').append(element('p', 'אין פריטים פתוחים.'));
   renderGroups(byId('completed'), completed);
@@ -378,6 +407,79 @@ editDialog.addEventListener('close', () => {
   document.querySelector(selector)?.focus();
 });
 
+byId('undo-purchase').addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  const itemId = recentPurchase;
+  const listId = current?.list.list_id;
+  if (!listId || !itemId) return;
+  button.disabled = true;
+  try {
+    const { ok } = await commit(() => setItemCompleted(db, listId, itemId, false));
+    if (ok && current?.list.list_id === listId) {
+      document.querySelector('input[data-item="' + CSS.escape(itemId) + '"]')?.focus();
+    }
+  } finally {
+    button.disabled = false;
+  }
+});
+
+byId('remove-item').addEventListener('click', () => {
+  byId('remove-description').textContent = 'להסיר את ״' + editing.name + '״ מהרשימה?';
+  showError('remove-error');
+  removeDialog.showModal();
+});
+
+lock(byId('remove-form'), async () => {
+  const item = editing;
+  let operationId;
+  const { ok } = await commit(async () => {
+    operationId = await removeItem(db, item.list_id, item.item_id);
+  }, 'remove-error');
+  if (ok) {
+    removeDialog.close();
+    editDialog.close();
+    if (current?.list.list_id === item.list_id) {
+      offerRemovalUndo(item, operationId);
+      byId('add-name').focus();
+    }
+  }
+});
+
+function offerRemovalUndo(item, operationId) {
+  const feedback = document.createElement('div');
+  const message = element('span', 'הוסר מהרשימה: ' + item.name);
+  message.setAttribute('role', 'status');
+  const deadline = Date.now() + 5000;
+  const button = listButton('ביטול הסרה', async () => {
+    if (Date.now() > deadline) return;
+    button.disabled = true;
+    const { ok } = await commit(() => undoRemoveItem(db, item.list_id, item.item_id, operationId));
+    if (ok) feedback.remove();
+    else button.disabled = false;
+  });
+  feedback.append(message, button);
+  byId('removal-feedback').append(feedback);
+  setTimeout(() => feedback.remove(), 5000);
+}
+
+byId('reset-purchased').addEventListener('click', () => {
+  const itemIds = current.items.filter((item) => item.completed && !item.deleted).map((item) => item.item_id);
+  if (!itemIds.length) return;
+  resetSelection = { listId: current.list.list_id, itemIds };
+  byId('reset-description').textContent = 'להחזיר לרשימה את הפריטים שנרכשו (' + itemIds.length + ')?';
+  showError('reset-error');
+  resetDialog.showModal();
+});
+
+lock(byId('reset-form'), async () => {
+  const { listId, itemIds } = resetSelection;
+  const { ok } = await commit(() => resetPurchased(db, listId, itemIds), 'reset-error');
+  if (ok) {
+    resetDialog.close();
+    byId('purchased-count').focus();
+  }
+});
+
 lock(editForm, async (input) => {
   const { ok } = await commit(() => updateItem(db, editing.list_id, editing.item_id, input, editing),
     'edit-error');
@@ -387,7 +489,7 @@ lock(editForm, async (input) => {
 for (const button of document.querySelectorAll('[data-close]')) {
   button.addEventListener('click', () => byId(button.dataset.close).close());
 }
-for (const dialog of [editDialog, duplicateDialog, manageDialog, trashDialog]) {
+for (const dialog of [editDialog, duplicateDialog, manageDialog, trashDialog, removeDialog, resetDialog]) {
   dialog.addEventListener('cancel', (event) => {
     if (dialog.querySelector('button:disabled')) event.preventDefault();
   });
