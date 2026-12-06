@@ -176,6 +176,26 @@ export function restoreList(db, listId) {
   });
 }
 
+export function deleteTrashedList(db, listId) {
+  const related = ['items', 'categories', 'operations', 'conflicts'];
+  const key = listKey(listId);
+  return transact(db, ['lists', ...related], 'readwrite', (tx, read) => {
+    const lists = tx.objectStore('lists');
+    read(lists.get(key), (list) => {
+      if (!list?.trashed_at || !list.owned_by_me || list.spreadsheet_id) {
+        throw new Error('אפשר למחוק לצמיתות רק רשימה מקומית שנמצאת בסל המחזור.');
+      }
+      for (const name of related) {
+        const store = tx.objectStore(name);
+        read(store.index('list').getAllKeys(key), (keys) => {
+          for (const primaryKey of keys) store.delete(primaryKey);
+        });
+      }
+      lists.delete(key);
+    });
+  });
+}
+
 function writeItem(tx, list, previous, changes) {
   const now = new Date().toISOString();
   const item = previous ? { ...previous, ...changes, updated_at: now } : {

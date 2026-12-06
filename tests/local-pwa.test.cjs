@@ -47,7 +47,7 @@ async function snapshot(page) {
   return page.evaluate(async () => {
     const { openDatabase } = await import('./db.js');
     const db = await openDatabase();
-    const names = ['accounts', 'lists', 'items', 'operations'];
+    const names = ['accounts', 'lists', 'items', 'categories', 'operations', 'conflicts'];
     const tx = db.transaction(names);
     const results = await Promise.all(names.map((name) => new Promise((resolve, reject) => {
       const read = tx.objectStore(name).getAll();
@@ -152,7 +152,9 @@ test('data and outbox abort together, preserve form input, and retry', async (t)
   await page.getByLabel('שם הרשימה').fill(listName);
   await page.getByRole('button', { name: 'יצירת רשימה' }).click();
   await page.getByRole('alert').waitFor();
-  assert.deepEqual(await snapshot(page), { accounts: [], lists: [], items: [], operations: [] });
+  assert.deepEqual(await snapshot(page), {
+    accounts: [], lists: [], items: [], categories: [], operations: [], conflicts: [],
+  });
   await page.evaluate(() => { window.failOutbox = false; });
   await create(page);
   const before = await snapshot(page);
@@ -369,6 +371,46 @@ test('legacy lists can be opened, renamed, trashed, restored and kept separate f
   assert.deepEqual(operations.filter((op) => op.list_id === legacyId)
     .sort((a, b) => a.sequence - b.sequence).map((op) => [op.type, op.status]),
   [['RENAME_LIST', 'pending'], ['DELETE_LIST', 'cancelled']]);
+});
+
+test('trash deletion requires confirmation and removes only the selected local list', async (t) => {
+  const { page } = await setup(t, 320);
+  page.setDefaultTimeout(5000);
+  const deletedName = 'רשימה למחיקה';
+  const keptName = 'רשימה לשמירה';
+  await create(page, keptName);
+  await add(page, 'לחם');
+  await page.getByRole('button', { name: 'כל הרשימות' }).click();
+  await create(page, deletedName);
+  await add(page, 'חלב');
+  await page.getByRole('button', { name: 'ניהול רשימה', exact: true }).click();
+  await page.getByRole('button', { name: 'העברה לסל המחזור' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'העברה לסל המחזור' }).click();
+  await page.getByText('סל המחזור (1)', { exact: true }).click();
+  const restore = page.getByRole('button', { name: 'שחזור ' + deletedName });
+  const remove = page.getByRole('button', { name: 'מחיקת ' + deletedName });
+  const dialog = page.getByRole('dialog', { name: 'מחיקת רשימה לצמיתות' });
+  const before = await snapshot(page);
+  const { list_id: deletedId } = before.lists.find((list) => list.name === deletedName);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await remove.tap();
+  assert.match(await dialog.innerText(), /רשימה למחיקה/);
+  await dialog.getByRole('button', { name: 'ביטול' }).tap();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(await restore.isVisible(), true);
+  assert.deepEqual(await snapshot(page), before);
+
+  await remove.tap();
+  await dialog.getByRole('button', { name: 'מחיקה לצמיתות' }).tap();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(await restore.count(), 0);
+  await page.reload();
+  await openList(page, keptName);
+  await page.getByRole('button', { name: 'עריכת לחם' }).waitFor();
+  const after = await snapshot(page);
+  for (const store of ['lists', 'items', 'categories', 'operations', 'conflicts']) {
+    assert.deepEqual(after[store], before[store].filter((entry) => entry.list_id !== deletedId));
+  }
 });
 
 test('relative manifest, static-only worker cache and offline editing in a new tab', async (t) => {

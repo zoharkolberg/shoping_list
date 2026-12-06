@@ -1,6 +1,6 @@
 import {
-  addItem, browseLists, createList, openDatabase, removeItem, renameList, resetPurchased, reopen, restoreList, setItemCompleted,
-  trashList, undoRemoveItem, updateItem,
+  addItem, browseLists, createList, deleteTrashedList, openDatabase, removeItem, renameList, reopen,
+  resetPurchased, restoreList, setItemCompleted, trashList, undoRemoveItem, updateItem,
 } from './db.js';
 import { categories, units } from './catalog.js';
 import { attachProductPicker } from './product-picker.js';
@@ -13,12 +13,14 @@ const duplicateDialog = byId('duplicate');
 const purchased = byId('purchased');
 const manageDialog = byId('manage');
 const trashDialog = byId('confirm-trash');
+const deleteListDialog = byId('confirm-delete-list');
 const collator = new Intl.Collator('he');
 let db;
 let current;
 let editing;
 let duplicateInput;
 let managedList;
+let listToDelete;
 const removeDialog = byId('confirm-remove');
 const resetDialog = byId('confirm-reset');
 let resetSelection;
@@ -173,6 +175,12 @@ function renderOverview(lists) {
       });
       restore.setAttribute('aria-label', 'שחזור ' + list.name);
       row.append(element('strong', list.name), restore);
+      if (list.owned_by_me && !list.spreadsheet_id) {
+        const remove = listButton('מחיקה', () => confirmDeleteList(list));
+        remove.className = 'delete-trashed-list';
+        remove.setAttribute('aria-label', 'מחיקת ' + list.name);
+        row.append(remove);
+      }
       trashed.append(row);
       continue;
     }
@@ -193,6 +201,7 @@ function renderList(snapshot) {
     clearAdd();
     purchased.open = false;
     recentPurchase = null;
+    deleteListDialog.close();
     removeDialog.close();
     resetDialog.close();
     byId('removal-feedback').replaceChildren();
@@ -345,6 +354,23 @@ lock(byId('trash-form'), async () => {
   }
 });
 
+function confirmDeleteList(list) {
+  listToDelete = list;
+  byId('delete-list-description').textContent =
+    `למחוק את ״${list.name}״ ואת כל הפריטים שלה? אי אפשר לשחזר רשימה שנמחקה לצמיתות.`;
+  showError('delete-list-error');
+  deleteListDialog.showModal();
+}
+
+lock(byId('delete-list-form'), async () => {
+  const listId = listToDelete.list_id;
+  const { ok } = await commit(() => deleteTrashedList(db, listId), 'delete-list-error');
+  if (ok) {
+    deleteListDialog.close();
+    (current || byId('trash').hidden ? byId('heading') : byId('trash-count')).focus();
+  }
+});
+
 function showMatches(matches) {
   byId('matches').replaceChildren(...matches.map((item) => {
     const action = item.completed ? 'restore' : 'increase';
@@ -489,7 +515,7 @@ lock(editForm, async (input) => {
 for (const button of document.querySelectorAll('[data-close]')) {
   button.addEventListener('click', () => byId(button.dataset.close).close());
 }
-for (const dialog of [editDialog, duplicateDialog, manageDialog, trashDialog, removeDialog, resetDialog]) {
+for (const dialog of [editDialog, duplicateDialog, manageDialog, trashDialog, deleteListDialog, removeDialog, resetDialog]) {
   dialog.addEventListener('cancel', (event) => {
     if (dialog.querySelector('button:disabled')) event.preventDefault();
   });
