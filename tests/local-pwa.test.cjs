@@ -229,7 +229,7 @@ test('checking an item in two tabs keeps it purchased and queues one change', as
   assert.deepEqual(updates.map((op) => op.changes.completed), [true]);
 });
 
-test('Hebrew product suggestions fill defaults and items appear in department order', async (t) => {
+test('Hebrew product suggestions add immediately with editable quantity and catalog defaults', async (t) => {
   const { context, page } = await setup(t, 320);
   page.setDefaultTimeout(5000);
   await create(page);
@@ -245,16 +245,21 @@ test('Hebrew product suggestions fill defaults and items appear in department or
   await input.press('ArrowDown');
   assert.equal(await menu.locator('[aria-selected="true"]').innerText(), 'תירס קפוא');
   await input.press('Enter');
-  assert.equal(await input.inputValue(), 'תירס קפוא');
-  assert.equal(await input.getAttribute('aria-expanded'), 'false');
-  assert.equal((await snapshot(page)).items.length, 0);
-  await input.press('Enter');
   await page.getByRole('button', { name: 'עריכת תירס קפוא' }).waitFor();
 
   await input.fill('תפוחים');
-  await menu.getByRole('option', { name: 'תפוח', exact: true }).click();
-  await input.press('Enter');
-  await page.getByRole('button', { name: 'עריכת תפוח', exact: true }).waitFor();
+  await menu.getByRole('option', { name: 'תפוח', exact: true }).tap();
+  const editApple = page.getByRole('button', { name: 'עריכת תפוח', exact: true });
+  await editApple.waitFor();
+  assert.equal(await input.inputValue(), '');
+  assert.equal(await input.getAttribute('aria-expanded'), 'false');
+  await editApple.click();
+  const edit = page.locator('#edit');
+  assert.equal(await edit.getByLabel('כמות').inputValue(), '1');
+  await edit.getByLabel('כמות').fill('3');
+  await edit.getByRole('button', { name: 'שמירה' }).click();
+  await edit.waitFor({ state: 'hidden' });
+
   await input.fill('בננה');
   await page.locator('#options summary').click();
   const department = page.locator('#add').getByLabel('מחלקה');
@@ -271,6 +276,7 @@ test('Hebrew product suggestions fill defaults and items appear in department or
   const { items } = await snapshot(page);
   const frozen = items.find((item) => item.name === 'תירס קפוא');
   assert.equal(frozen.unit_id, 'bag');
+  assert.equal(items.find((item) => item.name === 'תפוח').quantity, 3);
   assert.equal(items.find((item) => item.name === 'בננה').category_id, 'other');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
 });
@@ -389,7 +395,6 @@ test('relative manifest, static-only worker cache and offline editing in a new t
   assert.equal(saved.operations.find((op) => op.sequence === 3).status, 'pending');
   await offline.locator('#add-name').fill('ביצי חו');
   await offline.getByRole('option', { name: 'ביצי חופש' }).click();
-  await offline.locator('#add-name').press('Enter');
   await offline.getByRole('heading', { name: 'ביצים', exact: true }).waitFor();
   const offlineItems = (await snapshot(offline)).items;
   assert.equal(offlineItems.find((item) => item.name === 'ביצי חופש').unit_id, 'pack');
