@@ -3,7 +3,13 @@ on: pull_request
 permissions:
   contents: read
 jobs:
-  chromium:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    env:
+      POC_BROWSER: ${{ matrix.engine }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -14,7 +20,7 @@ jobs:
       - name: Install test browser
         run: |
           npm install --prefix "$RUNNER_TEMP/test-tools" --no-audit --no-fund playwright@1.62.1
-          "$RUNNER_TEMP/test-tools/node_modules/.bin/playwright" install --with-deps chromium
+          "$RUNNER_TEMP/test-tools/node_modules/.bin/playwright" install --with-deps "$POC_BROWSER"
       - name: Run shopping and Google simulation tests
         run: |
           mkdir "$RUNNER_TEMP/web"
@@ -22,4 +28,9 @@ jobs:
           python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/web" &
           trap 'kill $!' EXIT
           curl --retry 10 --retry-connrefused --fail --silent http://127.0.0.1:8765/shoping_list/ > /dev/null
-          NODE_PATH="$RUNNER_TEMP/test-tools/node_modules" node --test tests/*.test.cjs
+          export NODE_PATH="$RUNNER_TEMP/test-tools/node_modules"
+          if [ "$POC_BROWSER" = "webkit" ]; then
+            node --test --test-name-pattern='Hebrew RTL local list|iPhone shopping' tests/local-pwa.test.cjs
+          else
+            node --test tests/*.test.cjs
+          fi
