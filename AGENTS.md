@@ -1,5 +1,10 @@
 # Agent instructions — Shopping List
 
+## Project handoff
+- At the start of each conversation read `PROJECT_STATUS.md` on main, reconcile it with current PRs and test runs, then resume from the recorded next action and the owner's latest message.
+- The coordinating agent updates `PROJECT_STATUS.md` on main at each meaningful checkpoint during the conversation: new owner feedback or decisions, work started or paused, PR or branch changes, test results, blockers, merges and deployments. Record unfinished work even when code lives on a feature branch. Before ending the turn verify the published handoff matches the latest state.
+- Maintain the file in Hebrew. Keep the current state and next action at the top, preserve important decisions in the dated history, link evidence and distinguish simulated tests, device tests and pending checks. Exclude credentials and personal test data. Read the latest revision before each edit and reconcile concurrent changes.
+
 ## Sources and scope
 - Read `docs/shopping-list-design.md` and `docs/shopping-list-poc.md` before implementation. The 46 approved decisions are requirements. The design is version 0.10, subject to POC validation, not evidence that tests passed.
 - Current phase: POC only. Implement one explicitly requested milestone at a time. Do not start the full MVP until the owner approves the POC results.
