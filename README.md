@@ -1,21 +1,13 @@
-# Shopping List
+# רשימת קניות
 
-אפליקציה לניהול רשימות קניות ומשימות אישיות ומשותפות.
+אפליקציית רשת בעברית לניהול רשימות קניות. הכניסה הראשית פותחת את מסך הרשימות. אפשר ליצור כמה רשימות במכשיר, להוסיף מוצרים, לערוך כמויות ולסמן מה כבר נכנס לעגלה.
 
-## Architecture
+## פתיחה באייפון
 
-- HTML, CSS and Vanilla JavaScript
-- GitHub Pages
-- Google Drive and Google Sheets
-- IndexedDB
-- Offline-first PWA
-- Hebrew RTL interface
-- No backend server
+לאחר פרסום גרסה, פותחים את האפליקציה ב־Safari. דרך תפריט השיתוף אפשר לבחור ״הוספה למסך הבית״. לשימוש ללא קליטה יש לפתוח את האפליקציה לפחות פעם אחת עם חיבור ולהמתין להכנת הקבצים. רשימות בגרסה המקומית נשמרות באותו דפדפן או בהתקנה שבה נוצרו.
 
-## Development
+## מבנה הפרויקט
 
-Development is performed using OpenAI Codex.
-
-Current phase: Proof of Concept (POC).
-
-Full implementation will begin only after successful completion of the POC.
+- [האפליקציה המקומית](poc/app/) משתמשת ב־HTML, ב־CSS ובמודולי JavaScript, עם IndexedDB לשמירת נתונים ו־Service Worker לפתיחה ללא רשת.
+- [ממשק הבדיקות של Google](poc/) כולל את ניסויי החיבור, ההרשאות והשיתוף. שיתוף רשימה בין מכשירים עדיין בפיתוח.
+- [תוכנית הבדיקות](tests/README.md) כוללת הוראות להרצת הבדיקות המקומיות ב־Chromium. [האפיון](docs/shopping-list-design.md) מפרט את התנהגות המוצר המתוכננת.
