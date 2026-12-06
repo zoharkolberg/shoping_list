@@ -74,7 +74,17 @@ export function attachProductPicker(form) {
         option.setAttribute('role', 'option');
         option.setAttribute('aria-selected', 'false');
         option.textContent = product.name;
-        option.addEventListener('click', () => selectProduct(product));
+        let releasedOutside = false;
+        option.addEventListener('pointerdown', () => { releasedOutside = false; });
+        option.addEventListener('pointerup', (event) => {
+          if (event.pointerType !== 'touch' || !event.isPrimary) return;
+          // Touch pointers can stay captured by an option after moving off it.
+          releasedOutside = !option.contains(document.elementFromPoint(event.clientX, event.clientY));
+          if (!releasedOutside) selectProduct(product);
+        });
+        option.addEventListener('click', (event) => {
+          if (menu.contains(option) && (!releasedOutside || event.detail === 0)) selectProduct(product);
+        });
         options.push({ option, product });
         group.append(option);
       }
@@ -95,9 +105,12 @@ export function attachProductPicker(form) {
   }
   // Keep focus on the combobox without cancelling the touch gesture.
   menu.addEventListener('mousedown', (event) => event.preventDefault());
-  form.addEventListener('focusout', (event) => {
-    if (!form.contains(event.relatedTarget)) closeMenu();
-  });
+  // A touch can blur the input before the option receives the completed tap.
+  function dismissOutside(event) {
+    if (!menu.hidden && !form.contains(event.target)) closeMenu();
+  }
+  document.addEventListener('pointerdown', dismissOutside);
+  document.addEventListener('focusin', dismissOutside);
   form.addEventListener('click', (event) => {
     if (event.target !== input && !menu.contains(event.target)) closeMenu();
   });

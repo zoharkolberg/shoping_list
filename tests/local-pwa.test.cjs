@@ -281,6 +281,38 @@ test('Hebrew product suggestions add immediately with editable quantity and cata
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
 });
 
+test('Hebrew product suggestions handle touch release after the search field blurs', async (t) => {
+  const { page } = await setup(t, 320);
+  page.setDefaultTimeout(5000);
+  await create(page);
+  const input = page.getByRole('combobox', { name: 'שם הפריט', exact: true });
+  const menu = page.getByRole('listbox', { name: 'הצעות למוצרים' });
+  await input.fill('תפוחים');
+  const option = menu.getByRole('option', { name: 'תפוח', exact: true });
+  await option.scrollIntoViewIfNeeded();
+  const { x, y, width, height } = await option.boundingBox();
+  const touch = { pointerId: 2, pointerType: 'touch', isPrimary: true, bubbles: true };
+  await option.dispatchEvent('pointerdown', touch);
+  await input.blur();
+  assert.equal(await menu.isVisible(), true);
+  assert.equal((await snapshot(page)).items.length, 0);
+
+  await option.dispatchEvent('pointerup', { ...touch, clientX: 0, clientY: 0 });
+  await option.dispatchEvent('click', { detail: 1, bubbles: true });
+  assert.equal(await menu.isVisible(), true);
+  assert.equal((await snapshot(page)).items.length, 0);
+
+  await option.dispatchEvent('pointerdown', touch);
+  await option.dispatchEvent('pointerup', { ...touch, clientX: x + width / 2, clientY: y + height / 2 });
+  await page.getByRole('button', { name: 'עריכת תפוח', exact: true }).waitFor();
+  assert.deepEqual((await snapshot(page)).items.map((item) => [item.name, item.quantity]), [['תפוח', 1]]);
+
+  await input.fill('בננה');
+  await menu.getByRole('option', { name: 'בננה', exact: true }).waitFor();
+  await page.locator('#heading').tap();
+  assert.equal(await menu.isVisible(), false);
+});
+
 test('legacy lists can be opened, renamed, trashed, restored and kept separate from new lists', async (t) => {
   const { page } = await setup(t, 320);
   const legacyId = await page.evaluate(async () => {
