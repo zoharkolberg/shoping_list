@@ -1,0 +1,36 @@
+name: Shopping app browser tests
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    env:
+      POC_BROWSER: ${{ matrix.engine }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install test browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/test-tools" --no-audit --no-fund playwright@1.62.1
+          "$RUNNER_TEMP/test-tools/node_modules/.bin/playwright" install --with-deps "$POC_BROWSER"
+      - name: Run shopping and Google simulation tests
+        run: |
+          mkdir "$RUNNER_TEMP/web"
+          ln -s "$PWD" "$RUNNER_TEMP/web/shoping_list"
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/web" &
+          trap 'kill $!' EXIT
+          curl --retry 10 --retry-connrefused --fail --silent http://127.0.0.1:8765/shoping_list/ > /dev/null
+          export NODE_PATH="$RUNNER_TEMP/test-tools/node_modules"
+          if [ "$POC_BROWSER" = "webkit" ]; then
+            node --test --test-name-pattern='Hebrew RTL local list|project root opens|purchase feedback' tests/local-pwa.test.cjs
+          else
+            node --test tests/*.test.cjs
+          fi

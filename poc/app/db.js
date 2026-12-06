@@ -98,11 +98,13 @@ export function reopen(db, listId) {
 function enqueue(tx, list, type, target, base_values, changes) {
   const sequence = list.sequence + 1;
   tx.objectStore('lists').put({ ...list, sequence });
+  const operation_id = crypto.randomUUID();
   tx.objectStore('operations').add({
-    operation_id: crypto.randomUUID(), account_id: ACCOUNT, list_id: list.list_id,
+    operation_id, account_id: ACCOUNT, list_id: list.list_id,
     type, target, base_values, changes, sequence, created_at: new Date().toISOString(),
     status: 'pending', retry_count: 0, last_error: null, depends_on: [],
   });
+  return operation_id;
 }
 
 function validateListName(input) {
@@ -249,4 +251,52 @@ export function updateItem(db, listId, itemId, input, original) {
     changes.unit_id = fields.unit_id;
   }
   return changeItem(db, listId, itemId, () => changes);
+}
+
+export function removeItem(db, listId, itemId) {
+  return changeList(db, listId, (tx, read, done, list) => {
+    const items = tx.objectStore('items');
+    read(items.get([...listKey(listId), itemId]), (item) => {
+      if (!item || item.deleted) throw new Error('הפריט אינו זמין.');
+      const updated_at = new Date().toISOString();
+      items.put({ ...item, deleted: true, updated_at });
+      const operationId = enqueue(tx, list, 'DELETE_ITEM', itemId,
+        { deleted: false, updated_at: item.updated_at }, { deleted: true, updated_at });
+      done(operationId);
+    });
+  });
+}
+
+export function undoRemoveItem(db, listId, itemId, operationId) {
+  return changeList(db, listId, (tx, read) => {
+    const operations = tx.objectStore('operations');
+    const items = tx.objectStore('items');
+    read(operations.get(operationId), (op) => {
+      if (!op || op.account_id !== ACCOUNT || op.list_id !== listId || op.target !== itemId ||
+          op.type !== 'DELETE_ITEM' || op.status !== 'pending') {
+        throw new Error('לא ניתן לבטל את ההסרה המקומית.');
+      }
+      read(items.get([...listKey(listId), itemId]), (item) => {
+        if (!item?.deleted || item.updated_at !== op.changes.updated_at) {
+          throw new Error('הפריט השתנה מאז ההסרה.');
+        }
+        items.put({ ...item, ...op.base_values });
+        operations.put({ ...op, status: 'cancelled' });
+      });
+    });
+  });
+}
+
+export function resetPurchased(db, listId, itemIds) {
+  const selected = new Set(itemIds);
+  return changeList(db, listId, (tx, read, done, list) => {
+    const items = tx.objectStore('items');
+    read(items.index('list').getAll(listKey(listId)), (entries) => {
+      const reset = entries.filter((item) => selected.has(item.item_id) && item.completed && !item.deleted);
+      const updated_at = new Date().toISOString();
+      for (const item of reset) items.put({ ...item, completed: false, updated_at });
+      if (reset.length) enqueue(tx, list, 'RESET_COMPLETED', listId, { completed: true },
+        { item_ids: reset.map((item) => item.item_id), completed: false, updated_at });
+    });
+  });
 }
