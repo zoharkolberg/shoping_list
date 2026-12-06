@@ -54,10 +54,17 @@
           <div class="fields" id="add-fields"></div>
         </details>
       </form>
+      <p id="shopping-progress"></p>
+      <div id="removal-feedback"></div>
+      <div id="purchase-feedback" hidden>
+        <span id="purchase-message" role="status"></span>
+        <button id="undo-purchase" type="button">ביטול סימון</button>
+      </div>
       <div id="active"></div>
       <details id="purchased" class="card">
         <summary id="purchased-count">נרכשו (0)</summary>
         <div id="completed"></div>
+        <button id="reset-purchased" type="button" hidden>איפוס סימוני רכישה</button>
       </details>
     </section>
   </main>
@@ -94,7 +101,30 @@
       <p id="edit-error" role="alert" hidden></p>
       <div class="actions">
         <button class="primary">שמירה</button>
+        <button type="button" id="remove-item">הסרת פריט</button>
         <button type="button" data-close="edit">ביטול</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="confirm-remove" aria-labelledby="remove-title">
+    <form id="remove-form">
+      <h2 id="remove-title">הסרת פריט מהרשימה</h2>
+      <p id="remove-description"></p>
+      <p id="remove-error" role="alert" hidden></p>
+      <div class="actions">
+        <button>הסרה</button>
+        <button type="button" autofocus data-close="confirm-remove">ביטול</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="confirm-reset" aria-labelledby="reset-title">
+    <form id="reset-form">
+      <h2 id="reset-title">איפוס סימוני רכישה</h2>
+      <p id="reset-description"></p>
+      <p id="reset-error" role="alert" hidden></p>
+      <div class="actions">
+        <button>החזרה לרשימה</button>
+        <button type="button" autofocus data-close="confirm-reset">ביטול</button>
       </div>
     </form>
   </dialog>
