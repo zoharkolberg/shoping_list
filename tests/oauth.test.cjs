@@ -45,7 +45,7 @@ async function setup(t, options = {}) {
     if (options.drive) return options.drive(route, reply);
     return reply(route, 200, {files: []});
   });
-  await page.goto(base + 'poc/');
+  await page.goto(base + 'poc/', { waitUntil: 'domcontentloaded' });
   if (!options.libraryRoute) await page.waitForFunction(() => Array.isArray(window.attempts));
   return {page, calls};
 }
