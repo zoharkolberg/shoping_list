@@ -43,7 +43,7 @@ export function attachProductPicker(form) {
     input.value = product.name;
     applyDefaults(product);
     closeMenu();
-    input.focus();
+    form.requestSubmit();
   }
 
   function showMenu() {
