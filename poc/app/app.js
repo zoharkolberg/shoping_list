@@ -4,6 +4,7 @@ import {
 } from './db.js';
 import { categories, units } from './catalog.js';
 import { attachProductPicker } from './product-picker.js';
+import { createCloudController } from './cloud.js';
 
 const byId = (id) => document.getElementById(id);
 const addForm = byId('add');
@@ -12,10 +13,18 @@ const editDialog = byId('edit');
 const duplicateDialog = byId('duplicate');
 const purchased = byId('purchased');
 const manageDialog = byId('manage');
+const cloudDialog = byId('cloud-dialog');
+const cloudConfig = byId('cloud-config');
+const cloudShare = byId('cloud-share-form');
 const trashDialog = byId('confirm-trash');
 const deleteListDialog = byId('confirm-delete-list');
 const collator = new Intl.Collator('he');
 let db;
+let cloud;
+let cloudList;
+let cloudBusy = false;
+let activeCloudKey;
+const accountId = () => cloud?.account()?.sub;
 let current;
 let editing;
 let duplicateInput;
@@ -80,6 +89,7 @@ function openEdit(item) {
 }
 
 function row(item) {
+  const canEdit = current.list.can_edit !== false;
   const li = document.createElement('li');
   li.className = 'row';
   const label = document.createElement('label');
@@ -93,21 +103,24 @@ function row(item) {
     toggle.checked = item.completed;
     toggle.disabled = true;
     try {
-      await commit(() => setItemCompleted(db, item.list_id, item.item_id, completed));
+      await commit(() => setItemCompleted(db, item.list_id, item.item_id, completed, accountId()));
     } finally {
       toggle.disabled = false;
     }
   });
+  toggle.disabled = !canEdit;
   label.append(toggle);
-  const edit = element('button', item.name);
-  edit.type = 'button';
+  const edit = element(canEdit ? 'button' : 'div', item.name);
   edit.className = 'item';
-  edit.dataset.item = item.item_id;
-  edit.setAttribute('aria-label', 'עריכת ' + item.name);
+  if (canEdit) {
+    edit.type = 'button';
+    edit.dataset.item = item.item_id;
+    edit.setAttribute('aria-label', 'עריכת ' + item.name);
+    edit.addEventListener('click', () => openEdit(item));
+  }
   const info = element('span', item.quantity + ' ' + units[item.unit_id] +
     (item.notes ? ' · ' + item.notes : ''));
   edit.append(info);
-  edit.addEventListener('click', () => openEdit(item));
   li.append(label, edit);
   return li;
 }
@@ -139,6 +152,8 @@ function renderOverview(lists) {
     for (const dialog of [manageDialog, trashDialog, editDialog, duplicateDialog, removeDialog, resetDialog]) dialog.close();
   }
   current = null;
+  setActiveCloudList(null);
+  byId('cloud-notice').hidden = true;
   byId('list-overview').hidden = false;
   byId('shopping').hidden = true;
   byId('heading').textContent = 'הרשימות שלי';
@@ -153,7 +168,7 @@ function renderOverview(lists) {
       const restore = listButton('שחזור', async () => {
         restore.disabled = true;
         try {
-          const { ok } = await commit(() => restoreList(db, list.list_id));
+          const { ok } = await commit(() => restoreList(db, list.list_id, accountId()));
           if (ok) byId('heading').focus();
         } finally {
           restore.disabled = false;
@@ -194,6 +209,10 @@ function renderList(snapshot) {
     duplicateDialog.close();
   }
   current = snapshot;
+  const listId = current.list.spreadsheet_id ? current.list.list_id : null;
+  if (!listId || !activeCloudKey?.startsWith(listId + '/')) byId('cloud-notice').hidden = true;
+  setActiveCloudList(listId);
+  addForm.hidden = current.list.can_edit === false;
   setVocabulary(snapshot.vocabulary);
   byId('list-overview').hidden = true;
   byId('shopping').hidden = false;
@@ -203,7 +222,7 @@ function renderList(snapshot) {
   const active = items.filter((item) => !item.completed);
   const completed = items.filter((item) => item.completed);
   byId('shopping-progress').textContent = 'נרכשו ' + completed.length + ' מתוך ' + items.length;
-  byId('reset-purchased').hidden = !completed.length;
+  byId('reset-purchased').hidden = !completed.length || current.list.can_edit === false;
   renderGroups(byId('active'), active);
   if (!active.length) byId('active').append(element('p', 'אין פריטים פתוחים.'));
   renderGroups(byId('completed'), completed);
@@ -226,7 +245,7 @@ async function refresh() {
   const revision = ++refreshRevision;
   const listId = /^#list=([a-f0-9-]{36})$/.exec(location.hash)?.[1];
   if (listId) {
-    const snapshot = await reopen(db, listId);
+    const snapshot = await reopen(db, listId, accountId());
     if (revision !== refreshRevision) return;
     if (snapshot) {
       renderList(snapshot);
@@ -234,7 +253,7 @@ async function refresh() {
     }
     setLocation(null, true);
   }
-  const lists = await browseLists(db);
+  const lists = await browseLists(db, accountId());
   if (revision === refreshRevision) renderOverview(lists);
 }
 
@@ -266,6 +285,7 @@ async function commit(write, errorId = 'error') {
     showError(errorId, error);
     return { ok: false };
   }
+  cloud?.scheduleSync();
   byId('notice').textContent = 'נשמר במכשיר';
   channel?.postMessage('changed');
   try {
@@ -294,7 +314,7 @@ function lock(form, handler) {
 
 lock(byId('create'), async ({ name }) => {
   const { ok } = await commit(async () => {
-    setLocation(await createList(db, name));
+    setLocation(await createList(db, name, accountId()));
   });
   if (ok) {
     byId('create').reset();
@@ -305,17 +325,25 @@ lock(byId('create'), async ({ name }) => {
 function openManage(list) {
   managedList = list;
   byId('manage-name').value = list.name;
+  const nameAllowed = list.owned_by_me && list.can_edit !== false;
+  byId('manage-name').readOnly = !nameAllowed;
+  byId('manage-form').querySelector('button[type="submit"], button:not([type])').hidden = !nameAllowed;
+  byId('show-trash').hidden = Boolean(list.spreadsheet_id);
   showError('manage-error');
   manageDialog.showModal();
-  byId('manage-name').focus();
+  (nameAllowed ? byId('manage-name') : byId('manage-cloud')).focus();
 }
 
 byId('all-lists').addEventListener('click', () => navigate(null));
 byId('manage-list').addEventListener('click', () => openManage(current.list));
 
 lock(byId('manage-form'), async ({ name }) => {
-  const { ok } = await commit(() => renameList(db, managedList.list_id, name), 'manage-error');
+  const { ok } = await commit(() => renameList(db, managedList.list_id, name, accountId()), 'manage-error');
   if (ok) {
+    if (managedList.spreadsheet_id && cloud?.account() && !cloud.account().offline && !current) {
+      const listId = managedList.list_id;
+      void Promise.resolve().then(() => cloud.syncList(listId)).catch((error) => showError('error', cloudError(error)));
+    }
     manageDialog.close();
     if (current) byId('manage-list').focus();
     else byId('heading').focus();
@@ -332,7 +360,7 @@ byId('show-trash').addEventListener('click', () => {
 
 lock(byId('trash-form'), async () => {
   const listId = managedList.list_id;
-  const { ok } = await commit(() => trashList(db, listId), 'trash-error');
+  const { ok } = await commit(() => trashList(db, listId, accountId()), 'trash-error');
   if (ok) {
     trashDialog.close();
     byId('heading').focus();
@@ -349,7 +377,7 @@ function confirmDeleteList(list) {
 
 lock(byId('delete-list-form'), async () => {
   const listId = listToDelete.list_id;
-  const { ok } = await commit(() => deleteTrashedList(db, listId), 'delete-list-error');
+  const { ok } = await commit(() => deleteTrashedList(db, listId, accountId()), 'delete-list-error');
   if (ok) {
     deleteListDialog.close();
     (current || byId('trash').hidden ? byId('heading') : byId('trash-count')).focus();
@@ -377,7 +405,7 @@ lock(addForm, async (input) => {
   const listId = current?.list.list_id;
   if (!listId) return;
   input.save_to_vocabulary = input.save_to_vocabulary === 'on';
-  const { ok, result } = await commit(() => addItem(db, listId, input));
+  const { ok, result } = await commit(() => addItem(db, listId, input, undefined, accountId()));
   if (!ok || current?.list.list_id !== listId) return;
   if (result) {
     duplicateInput = input;
@@ -397,7 +425,7 @@ async function chooseDuplicate(choice) {
   for (const control of controls) control.disabled = true;
   try {
     const { ok, result } = await commit(
-      () => addItem(db, listId, duplicateInput, choice), 'duplicate-error',
+      () => addItem(db, listId, duplicateInput, choice, accountId()), 'duplicate-error',
     );
     if (!ok || current?.list.list_id !== listId) return;
     if (result) {
@@ -429,7 +457,7 @@ lock(byId('remove-form'), async () => {
   const item = editing;
   let operationId;
   const { ok } = await commit(async () => {
-    operationId = await removeItem(db, item.list_id, item.item_id);
+    operationId = await removeItem(db, item.list_id, item.item_id, accountId());
   }, 'remove-error');
   if (ok) {
     removeDialog.close();
@@ -449,7 +477,7 @@ function offerRemovalUndo(item, operationId) {
   const button = listButton('ביטול הסרה', async () => {
     if (Date.now() > deadline) return;
     button.disabled = true;
-    const { ok } = await commit(() => undoRemoveItem(db, item.list_id, item.item_id, operationId));
+    const { ok } = await commit(() => undoRemoveItem(db, item.list_id, item.item_id, operationId, accountId()));
     if (ok) feedback.remove();
     else button.disabled = false;
   });
@@ -469,7 +497,7 @@ byId('reset-purchased').addEventListener('click', () => {
 
 lock(byId('reset-form'), async () => {
   const { listId, itemIds } = resetSelection;
-  const { ok } = await commit(() => resetPurchased(db, listId, itemIds), 'reset-error');
+  const { ok } = await commit(() => resetPurchased(db, listId, itemIds, accountId()), 'reset-error');
   if (ok) {
     resetDialog.close();
     byId('purchased-count').focus();
@@ -477,7 +505,7 @@ lock(byId('reset-form'), async () => {
 });
 
 lock(editForm, async (input) => {
-  const { ok } = await commit(() => updateItem(db, editing.list_id, editing.item_id, input, editing),
+  const { ok } = await commit(() => updateItem(db, editing.list_id, editing.item_id, input, editing, accountId()),
     'edit-error');
   if (ok) editDialog.close();
 });
@@ -491,11 +519,190 @@ for (const dialog of [editDialog, duplicateDialog, manageDialog, trashDialog, de
   });
 }
 
+
+function setActiveCloudList(listId) {
+  const account = cloud?.account();
+  const key = listId && account ? `${listId}/${account.sub}/${Boolean(account.offline)}` : null;
+  if (activeCloudKey === key) return;
+  activeCloudKey = key;
+  cloud?.setActiveList(key ? listId : null);
+}
+
+const cloudErrors = {
+  expired: 'יש להתחבר מחדש ל־Google כדי להמשיך.',
+  network: 'החיבור ל־Google אינו זמין כרגע. אפשר לנסות שוב לאחר חידוש החיבור.',
+  oauthConfig: 'יש להזין מזהה לקוח OAuth תקין.',
+  pickerConfig: 'יש להזין בהגדרות את מספר הפרויקט ומפתח Google Picker המוגבל.',
+  pickerLoad: 'חלון הבחירה של Google לא נטען. אפשר לנסות שוב.',
+  gisLoad: 'מסך הכניסה של Google לא נטען. אפשר לנסות שוב.',
+  popupClosed: 'חלון ההתחברות נסגר לפני סיום הפעולה.',
+  oauthTimeout: 'זמן ההתחברות הסתיים. אפשר לנסות שוב.',
+  denied: 'ההרשאה ל־Google לא אושרה.',
+  missingScopes: 'החיבור דורש את שלוש ההרשאות המוצגות במסך Google.',
+  duplicateList: 'נמצאו ב־Drive כמה גיליונות עם אותו מזהה רשימה. השמירה נעצרה.',
+  uncertain: 'תוצאת הכתיבה טרם אומתה. השינויים נשמרו במכשיר. אפשר לנסות לאמת שוב.',
+  initializing: 'נמצא גיליון שהאתחול שלו טרם אומת. הרשימה נשמרת במכשיר כדי למנוע עותק ב־Drive.',
+  readOnly: 'לחשבון הנוכחי יש גישת צפייה בלבד.',
+  sharingUncertain: 'שינוי ההרשאה טרם אומת. אפשר לנסות שוב כדי לבדוק את המצב ב־Google.',
+  pending: 'יש פעולה קודמת שטרם אומתה. אפשר לנסות שוב את הפעולה הקודמת.',
+  conflict: 'נמצאו שינויים שונים במכשיר וב־Drive. השינויים המקומיים נשמרו.',
+  unrelated: 'לא נמצא גיליון מאומת עבור הרשימה.',
+  schema: 'מבנה הגיליון אינו מתאים לרשימת הקניות.',
+};
+
+function cloudError(error) {
+  if (error.constructor === Error) return error;
+  const message = Object.hasOwn(cloudErrors, error.code) ? cloudErrors[error.code] : null;
+  return new Error(message || 'הפעולה מול Google Drive לא הושלמה.');
+}
+
+function cloudStatus(message) {
+  const status = byId('cloud-status');
+  status.textContent = message || '';
+  status.hidden = !message;
+}
+
+function renderCloudDialog() {
+  const account = cloud.account();
+  const connected = Boolean(account && !account.offline);
+  const bound = Boolean(cloudList?.spreadsheet_id);
+  byId('cloud-account').textContent = connected
+    ? `חשבון Google · ${account.email || 'מחובר'}`
+    : account?.offline ? 'הרשימות השמורות זמינות במכשיר. לחידוש הסנכרון יש להתחבר מחדש.'
+      : 'כדי להשתמש ב־Drive, יש להתחבר לחשבון Google.';
+  byId('cloud-connect').textContent = connected ? 'חיבור מחדש או החלפת חשבון' : 'התחברות ל־Google';
+  byId('cloud-disconnect').hidden = !account;
+  byId('cloud-open').hidden = !connected || Boolean(cloudList);
+  byId('cloud-save').hidden = !connected || !cloudList || bound;
+  byId('cloud-sync').hidden = !connected || !bound;
+  cloudShare.hidden = !connected || !bound || !cloudList.owned_by_me || cloudList.can_share === false;
+  cloudDialog.setAttribute('aria-busy', String(cloudBusy));
+  for (const control of cloudDialog.querySelectorAll('button, input, select')) control.disabled = cloudBusy;
+}
+
+function openCloud(list = null) {
+  if (cloudBusy) return;
+  cloudList = list;
+  byId('cloud-title').textContent = list ? `Google Drive · ${list.name}` : 'Google Drive';
+  showError('cloud-error');
+  cloudStatus(list?.spreadsheet_id ? 'הרשימה שמורה ב־Google Drive.' : '');
+  const config = cloud.configuration() || {};
+  for (const field of ['clientId', 'projectNumber', 'apiKey']) {
+    cloudConfig.elements.namedItem(field).value = config[field] || '';
+  }
+  byId('cloud-configuration').open = !config.clientId;
+  cloudShare.reset();
+  renderCloudDialog();
+  cloudDialog.showModal();
+  void cloud.prepareConnection().catch(() => {});
+}
+
+async function cloudAction(action) {
+  if (cloudBusy) return;
+  cloudBusy = true;
+  showError('cloud-error');
+  cloudStatus('הפעולה מתבצעת…');
+  renderCloudDialog();
+  try {
+    cloudStatus(await action());
+  } catch (error) {
+    cloudStatus('');
+    showError('cloud-error', cloudError(error));
+  } finally {
+    cloudBusy = false;
+    renderCloudDialog();
+  }
+}
+
+async function refreshCloudSelection() {
+  if (cloudList) {
+    const snapshot = await reopen(db, cloudList.list_id, accountId());
+    if (snapshot) cloudList = snapshot.list;
+    else {
+      cloudList = null;
+      byId('cloud-title').textContent = 'Google Drive';
+    }
+  }
+  await refresh();
+}
+
+byId('cloud-settings').addEventListener('click', () => openCloud());
+byId('manage-cloud').addEventListener('click', () => {
+  if (cloudBusy) return;
+  manageDialog.close();
+  openCloud(managedList);
+});
+cloudDialog.addEventListener('cancel', (event) => {
+  if (cloudBusy) event.preventDefault();
+});
+cloudConfig.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const config = Object.fromEntries(new FormData(cloudConfig));
+  void cloudAction(async () => {
+    await cloud.configure(config);
+    await refreshCloudSelection();
+    byId('cloud-configuration').open = false;
+    return 'הגדרות החיבור נשמרו.';
+  });
+});
+byId('cloud-connect').addEventListener('click', () => void cloudAction(async () => {
+  await cloud.connect();
+  activeCloudKey = undefined;
+  await refreshCloudSelection();
+  return 'החיבור ל־Google הושלם.';
+}));
+byId('cloud-disconnect').addEventListener('click', () => void cloudAction(async () => {
+  await cloud.disconnect();
+  await refreshCloudSelection();
+  return 'חשבון Google נותק.';
+}));
+byId('cloud-save').addEventListener('click', () => void cloudAction(async () => {
+  await cloud.saveList(cloudList.list_id);
+  await refreshCloudSelection();
+  return 'הרשימה נשמרה ב־Google Drive.';
+}));
+byId('cloud-sync').addEventListener('click', () => void cloudAction(async () => {
+  await cloud.syncList(cloudList.list_id);
+  await refreshCloudSelection();
+  return 'בדיקת הסנכרון הסתיימה.';
+}));
+byId('cloud-open').addEventListener('click', () => void cloudAction(async () => {
+  cloudDialog.close();
+  let result;
+  try {
+    result = await cloud.openShared();
+  } finally {
+    if (!result) cloudDialog.showModal();
+  }
+  if (!result) return '';
+  await navigate(result.list_id);
+}));
+cloudShare.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const { recipient, role } = Object.fromEntries(new FormData(cloudShare));
+  void cloudAction(async () => {
+    await cloud.shareList(cloudList.list_id, recipient.trim(), role);
+    cloudShare.reset();
+    return 'הרשימה שותפה.';
+  });
+});
+
 async function start() {
   byId('retry').hidden = true;
   showError('error');
   try {
     db ??= await openDatabase();
+    cloud ??= createCloudController({
+      db,
+      onChange: refreshFromEvent,
+      onStatus: ({ listId, message, error }) => {
+        if (cloudDialog.open) renderCloudDialog();
+        if (listId !== current?.list.list_id) return;
+        const notice = byId('cloud-notice');
+        notice.textContent = message || (error ? cloudError(error).message : '');
+        notice.hidden = !notice.textContent;
+      },
+    });
     await refresh();
     byId('notice').textContent = 'הנתונים נשמרים במכשיר הזה';
   } catch {

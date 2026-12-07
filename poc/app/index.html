@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#164c3e">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client https://apis.google.com; style-src 'self' https://accounts.google.com/gsi/style; style-src-elem 'self' https://accounts.google.com/gsi/style 'unsafe-inline'; style-src-attr 'none'; connect-src 'self' https://accounts.google.com/gsi/ https://openidconnect.googleapis.com https://www.googleapis.com https://sheets.googleapis.com; frame-src https://accounts.google.com/gsi/ https://docs.google.com https://drive.google.com; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>רשימת קניות</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icon-192.png">
@@ -13,16 +13,20 @@
 </head>
 <body>
   <header><div class="frame">
-    <p class="mode">רשימת קניות מקומית</p>
+    <p class="mode">רשימת קניות</p>
     <h1 id="heading" tabindex="-1">הרשימות שלי</h1>
   </div></header>
   <main class="frame">
     <p id="notice" role="status">פותחים את הרשימה…</p>
     <p id="error" role="alert" hidden></p>
+    <p id="cloud-notice" role="status" hidden></p>
     <button id="retry" type="button" hidden>ניסיון נוסף</button>
     <p id="offline-error" role="status" hidden>לא ניתן להכין פתיחה ללא חיבור. אפשר לנסות שוב בטעינה הבאה.</p>
     <p id="update" role="status" hidden>גרסה חדשה מוכנה. כדי לעדכן בזמן שנוח לך, סגרו את כל חלונות הרשימה ופתחו אותה מחדש.</p>
     <section id="list-overview" aria-label="ניהול רשימות" hidden>
+      <div class="cloud-actions">
+        <button id="cloud-settings" type="button">Google Drive</button>
+      </div>
       <ul id="saved-lists" class="list-overview"></ul>
       <form id="create" class="card">
         <label for="list-name">שם הרשימה</label>
@@ -75,10 +79,51 @@
       <p id="manage-error" role="alert" hidden></p>
       <div class="actions">
         <button class="primary">שמירת שם</button>
+        <button type="button" id="manage-cloud">שמירה ושיתוף ב־Drive</button>
         <button type="button" id="show-trash">העברה לסל המחזור</button>
         <button type="button" data-close="manage">ביטול</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="cloud-dialog" aria-labelledby="cloud-title">
+    <h2 id="cloud-title">Google Drive</h2>
+    <p id="cloud-account"></p>
+    <p>החיבור מזהה את החשבון ומאפשר גישה ב־Google Drive לגיליונות ששמרתם או בחרתם באפליקציה. בעת שמירה נשלחים פרטי הרשימה לגיליון בחשבון המחובר.</p>
+    <p id="cloud-status" role="status" hidden></p>
+    <p id="cloud-error" role="alert" hidden></p>
+    <details id="cloud-configuration">
+      <summary>הגדרות חיבור</summary>
+      <form id="cloud-config" class="cloud-form">
+        <label for="cloud-client-id">Google OAuth Client ID</label>
+        <input id="cloud-client-id" name="clientId" dir="ltr" autocomplete="off" required>
+        <label for="cloud-project-number">מספר פרויקט Google Cloud</label>
+        <input id="cloud-project-number" name="projectNumber" dir="ltr" inputmode="numeric" autocomplete="off">
+        <label for="cloud-api-key">מפתח API מוגבל ל־Google Picker</label>
+        <input id="cloud-api-key" name="apiKey" dir="ltr" autocomplete="off">
+        <button type="submit">שמירת הגדרות</button>
+      </form>
+    </details>
+    <div class="cloud-actions">
+      <button id="cloud-connect" type="button">התחברות ל־Google</button>
+      <button id="cloud-disconnect" type="button" hidden>ניתוק החשבון</button>
+      <button id="cloud-open" type="button" hidden>פתיחת רשימה משותפת</button>
+      <button id="cloud-save" type="button" hidden>שמירה ב־Google Drive</button>
+      <button id="cloud-sync" type="button" hidden>סנכרון עכשיו</button>
+    </div>
+    <form id="cloud-share-form" class="cloud-form cloud-share" hidden>
+      <h3>שיתוף לפי אימייל</h3>
+      <label for="cloud-recipient">כתובת האימייל של המשתתף</label>
+      <input id="cloud-recipient" name="recipient" type="email" dir="ltr" autocomplete="off" required>
+      <label for="cloud-role">הרשאה</label>
+      <select id="cloud-role" name="role">
+        <option value="reader">צפייה</option>
+        <option value="writer">עריכה</option>
+      </select>
+      <button class="primary" type="submit">שיתוף הרשימה</button>
+    </form>
+    <div class="actions">
+      <button type="button" data-close="cloud-dialog">סגירה</button>
+    </div>
   </dialog>
   <dialog id="confirm-trash" aria-labelledby="confirm-trash-title">
     <form id="trash-form">

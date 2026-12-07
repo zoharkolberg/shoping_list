@@ -1,0 +1,388 @@
+import { pickSpreadsheet, pickerConfiguration } from '../picker.js';
+import { assertAccount, googleRequest, SheetsError, shoppingSheets } from '../sheets.js';
+import { shoppingSharing } from '../sharing.js';
+import { cloudListSnapshot } from './cloud-sync.js';
+import {
+  applyCloudResult, beginCloudSave, bindCloudList, blockCloudList, clearCloudSave,
+  cloudSnapshot, importCloudList, setCloudOperationState,
+} from './db.js';
+
+const scopes = [
+  'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/userinfo.email',
+  'openid',
+];
+const clientPattern = /^([0-9]+)-[a-z0-9_-]+\.apps\.googleusercontent\.com$/i;
+const defaultClient = '946282263029-8405d24ocaod03u98oag7cekioab0qkc.apps.googleusercontent.com';
+const configurationKey = 'shoping-list-poc.cloud-configuration';
+const accountKey = 'shoping-list-poc.cloud-account';
+const identityUrl = 'https://openidconnect.googleapis.com/v1/userinfo';
+
+let gis;
+function loadIdentityLibrary() {
+  if (globalThis.google?.accounts?.oauth2) return Promise.resolve();
+  if (!gis) {
+    gis = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      const timer = setTimeout(fail, 15000);
+      function fail() {
+        clearTimeout(timer);
+        script.remove();
+        reject(new SheetsError('gisLoad'));
+      }
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.onerror = fail;
+      script.onload = () => {
+        if (!globalThis.google?.accounts?.oauth2) return fail();
+        clearTimeout(timer);
+        resolve();
+      };
+      document.head.append(script);
+    }).catch(error => {
+      gis = undefined;
+      throw error;
+    });
+  }
+  return gis;
+}
+
+function stored(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function persist(key, value) {
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch {
+    // Current-tab use is still available when browser storage is restricted.
+  }
+}
+
+function readConfiguration() {
+  try {
+    const config = JSON.parse(stored(configurationKey));
+    if (clientPattern.test(config?.clientId)) return config;
+  } catch {
+    // A damaged configuration can be replaced from the connection dialog.
+  }
+  const previous = stored('shoping-list-poc.oauth-client-id');
+  const clientId = clientPattern.test(previous) ? previous : defaultClient;
+  return { clientId, projectNumber: clientId.match(clientPattern)[1], apiKey: '' };
+}
+
+const knownNotWritten = error => ['notSent', 'rejected'].includes(error.writeOutcome);
+const inFlight = new Map();
+async function exclusive(listId, work) {
+  if (inFlight.has(listId)) return inFlight.get(listId).then(() => exclusive(listId, work), () => exclusive(listId, work));
+  const promise = navigator.locks
+    ? navigator.locks.request('shopping-list-drive:' + listId, work)
+    : Promise.resolve().then(work);
+  inFlight.set(listId, promise);
+  try { return await promise; } finally { inFlight.delete(listId); }
+}
+
+export function createCloudController({ db, onChange = () => {}, onStatus = () => {} }) {
+  let config = readConfiguration();
+  let cachedId = stored(accountKey);
+  let session;
+  let attempt;
+  let activeListId;
+  let pollTimer;
+  let debounce;
+  let expiryTimer;
+  const retryAfter = new Map();
+
+  function account() {
+    return session?.account ?? (cachedId ? { id: cachedId, sub: cachedId, offline: true } : null);
+  }
+
+  function stopSession() {
+    session?.controller.abort();
+    attempt?.controller.abort();
+    session = undefined;
+    attempt = undefined;
+    clearTimeout(expiryTimer);
+  }
+
+  function disconnect() {
+    stopSession();
+    cachedId = null;
+    persist(accountKey, null);
+    activeListId = undefined;
+  }
+
+  function configure(values) {
+    const clientId = values.clientId.trim();
+    const client = clientId.match(clientPattern);
+    if (!client) throw new SheetsError('oauthConfig');
+    const projectNumber = values.projectNumber.trim() || client[1];
+    const apiKey = values.apiKey.trim();
+    if (projectNumber !== client[1]) throw new SheetsError('pickerConfig');
+    if (apiKey) pickerConfiguration(projectNumber, apiKey);
+    if (clientId !== config.clientId) disconnect();
+    config = { clientId, projectNumber, apiKey };
+    persist(configurationKey, JSON.stringify(config));
+  }
+
+  function expire(current) {
+    if (session !== current) return;
+    stopSession();
+    onStatus({ listId: activeListId, error: new SheetsError('expired') });
+  }
+
+  async function connect() {
+    stopSession();
+    const current = { controller: new AbortController() };
+    attempt = current;
+    try {
+      return await authorize(current);
+    } catch (error) {
+      if (attempt === current) {
+        current.controller.abort();
+        attempt = undefined;
+      }
+      throw error;
+    }
+  }
+
+  async function authorize(current) {
+    await loadIdentityLibrary();
+    if (attempt !== current) throw new SheetsError('stale');
+    const response = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => finish(reject, new SheetsError('oauthTimeout')), 120000);
+      const abort = () => finish(reject, new SheetsError('stale'));
+      function finish(callback, value) {
+        clearTimeout(timer);
+        current.controller.signal.removeEventListener('abort', abort);
+        callback(value);
+      }
+      current.controller.signal.addEventListener('abort', abort, { once: true });
+      try {
+        globalThis.google.accounts.oauth2.initTokenClient({
+          client_id: config.clientId,
+          scope: scopes.join(' '),
+          include_granted_scopes: false,
+          callback: value => finish(resolve, value),
+          error_callback: error => finish(reject, new SheetsError(error.type === 'popup_closed' ? 'popupClosed' : 'oauthFailed')),
+        }).requestAccessToken({ prompt: 'select_account' });
+      } catch {
+        finish(reject, new SheetsError('oauthFailed'));
+      }
+    });
+    if (response.error) throw new SheetsError(response.error === 'access_denied' ? 'denied' : 'oauthFailed');
+    const granted = new Set(typeof response.scope === 'string' ? response.scope.split(/\s+/) : []);
+    if (granted.has('email')) granted.add(scopes[1]);
+    if (!scopes.every(scope => granted.has(scope))) throw new SheetsError('missingScopes');
+    const lifetime = Number(response.expires_in) * 1000;
+    if (typeof response.access_token !== 'string' || !response.access_token || !Number.isFinite(lifetime) || lifetime <= 0 || lifetime > 2147483647) {
+      throw new SheetsError('oauthFailed');
+    }
+    current.token = response.access_token;
+    current.expiresAt = Date.now() + lifetime;
+    const request = googleRequest(current, () => attempt === current || session === current);
+    const identity = await request(identityUrl);
+    if (typeof identity?.sub !== 'string' || !identity.sub.trim() ||
+        typeof identity.email !== 'string' || !identity.email.trim() || identity.email_verified === false) throw new SheetsError('identityFailed');
+    if (attempt !== current) throw new SheetsError('stale');
+    current.account = { id: identity.sub, sub: identity.sub, email: identity.email };
+    current.request = request;
+    current.pending = {};
+    current.sheets = shoppingSheets(request, current.pending, current.account);
+    current.sharing = shoppingSharing(request, current.sheets, current.account, current.pending);
+    if (cachedId !== current.account.id) activeListId = undefined;
+    cachedId = current.account.id;
+    persist(accountKey, cachedId);
+    session = current;
+    attempt = undefined;
+    expiryTimer = setTimeout(() => expire(current), Math.max(0, current.expiresAt - Date.now()));
+    return current.account;
+  }
+
+  function needSession() {
+    if (!session || Date.now() >= session.expiresAt) throw new SheetsError('expired');
+    if (navigator.onLine === false) throw new SheetsError('network');
+    return session;
+  }
+
+  function currentAccount(current) {
+    if (session !== current) throw new SheetsError('stale');
+    return current.account.id;
+  }
+
+  async function binding(listId) {
+    if (!cachedId) return null;
+    const data = await cloudSnapshot(db, listId, cachedId);
+    return data?.list?.spreadsheet_id ? data.list : null;
+  }
+
+  function saveList(listId) {
+    const current = needSession();
+    return exclusive(listId, async () => {
+      const accountId = currentAccount(current);
+      const existing = await cloudSnapshot(db, listId, accountId);
+      if (existing?.list?.spreadsheet_id) return existing.list;
+      if (current.pending.operation && current.pending.operation.listId !== listId) throw new SheetsError('pending');
+      const { snapshot, retry } = await beginCloudSave(db, listId, accountId);
+      let result;
+      try {
+        result = current.pending.operation
+          ? await current.sheets.reconcile()
+          : await current.sheets.createFromSnapshot(snapshot, { verifyOnly: retry });
+      } catch (error) {
+        if (!retry && !current.pending.operation && (knownNotWritten(error) || ['input', 'duplicateList'].includes(error.code))) {
+          await clearCloudSave(db, listId, accountId);
+        }
+        throw error;
+      }
+      currentAccount(current);
+      const remote = cloudListSnapshot(result.snapshot, accountId);
+      const list = await bindCloudList(db, listId, accountId, remote, { initialSequence: snapshot.list.sequence });
+      onChange(listId);
+      return list;
+    });
+  }
+
+  function shareList(listId, recipient, role) {
+    const current = needSession();
+    return exclusive(listId, async () => {
+      const accountId = currentAccount(current);
+      const data = await cloudSnapshot(db, listId, accountId);
+      const id = data?.list?.spreadsheet_id;
+      if (!id) throw new SheetsError('unrelated');
+      if (current.pending.sharing) await current.sharing.reconcile();
+      const email = recipient.trim();
+      const desiredRole = role === 'editor' ? 'writer' : role === 'viewer' ? 'reader' : role;
+      const { entries } = await current.sharing.inspect(id, listId);
+      const existing = entries.find(entry => entry.email?.toLowerCase() === email.toLowerCase());
+      if (existing?.controllable && existing.role === desiredRole) return data.list;
+      if (existing?.controllable) {
+        await current.sharing.change(id, listId, 'role', { permissionId: existing.id, currentRole: existing.role, role: desiredRole });
+      } else {
+        await current.sharing.change(id, listId, 'add', { email, role: desiredRole, notify: true });
+      }
+      return data.list;
+    });
+  }
+
+  async function openShared() {
+    const current = needSession();
+    const id = await pickSpreadsheet(current, pickerConfiguration(config.projectNumber, config.apiKey));
+    if (!id) return null;
+    const remote = await current.sheets.load(id, undefined, false);
+    const accountId = currentAccount(current);
+    const snapshot = cloudListSnapshot(remote, accountId);
+    return exclusive(snapshot.list.list_id, async () => {
+      const list = await importCloudList(db, currentAccount(current), snapshot);
+      onChange(list.list_id);
+      return { ...list, listId: list.list_id };
+    });
+  }
+
+  async function syncList(listId) {
+    const current = needSession();
+    return exclusive(listId, async () => {
+      const accountId = currentAccount(current);
+      const data = await cloudSnapshot(db, listId, accountId);
+      const id = data?.list?.spreadsheet_id;
+      if (!id || data.list.cloud_blocked) return;
+      let remote;
+      try {
+        remote = await current.sheets.load(id, listId);
+      } catch (error) {
+        if (error.status === 404 && !data.list.owned_by_me) {
+          await assertAccount(current.request, current.account);
+          try {
+            await current.sheets.getFile(id);
+          } catch (checkError) {
+            if (checkError.status !== 404) throw checkError;
+            currentAccount(current);
+            await blockCloudList(db, listId, accountId);
+            onChange(listId);
+          }
+        }
+        throw error;
+      }
+      currentAccount(current);
+      if (!remote.file.capabilities?.canEdit) {
+        await applyCloudResult(db, listId, accountId, cloudListSnapshot(remote, accountId));
+        onChange(listId);
+        return;
+      }
+      const targets = operation => operation.type === 'RESET_COMPLETED'
+        ? operation.changes.item_ids : [operation.target];
+      const blockedTargets = new Set(data.operations
+        .filter(operation => operation.status === 'conflict')
+        .flatMap(targets));
+      for (const operation of data.operations) {
+        if (!['pending', 'retry_wait', 'sending', 'uncertain'].includes(operation.status)) continue;
+        const operationTargets = targets(operation);
+        if (operationTargets.some(target => blockedTargets.has(target))) continue;
+        const verifyOnly = ['sending', 'uncertain'].includes(operation.status);
+        currentAccount(current);
+        if (!verifyOnly && !await setCloudOperationState(db, listId, accountId, operation.operation_id, 'sending')) continue;
+        try {
+          const result = await current.sheets.applyItemOperation(id, listId, operation, { verifyOnly });
+          remote = result.snapshot;
+          currentAccount(current);
+          await applyCloudResult(db, listId, accountId, cloudListSnapshot(remote, accountId), {
+            operationId: operation.operation_id,
+            status: result.conflicts.length ? 'conflict' : 'synced',
+            conflicts: result.conflicts,
+          });
+          if (result.conflicts.length) {
+            for (const target of operationTargets) blockedTargets.add(target);
+          }
+        } catch (error) {
+          const status = verifyOnly || !knownNotWritten(error) ? 'uncertain' : 'retry_wait';
+          await setCloudOperationState(db, listId, accountId, operation.operation_id, status);
+          throw error;
+        }
+      }
+      await applyCloudResult(db, listId, accountId, cloudListSnapshot(remote, accountId));
+      onChange(listId);
+      onStatus({ listId, error: blockedTargets.size ? new SheetsError('conflict') : undefined });
+    });
+  }
+
+  function scheduleSync(immediate = false) {
+    clearTimeout(debounce);
+    if (!activeListId || !session || navigator.onLine === false) return;
+    const listId = activeListId;
+    if ((retryAfter.get(listId)?.until ?? 0) > Date.now()) return;
+    debounce = setTimeout(() => {
+      void syncList(listId).then(() => retryAfter.delete(listId), error => {
+        if (error.code === 'expired') expire(session);
+        else if (error.code !== 'stale') {
+          const delay = Math.min((retryAfter.get(listId)?.delay ?? 5000) * 2, 120000);
+          retryAfter.set(listId, { delay, until: Date.now() + delay });
+          onStatus({ listId, error });
+        }
+      });
+    }, immediate ? 0 : 500);
+  }
+
+  function setActiveList(listId) {
+    clearInterval(pollTimer);
+    activeListId = listId;
+    scheduleSync(true);
+    if (listId) pollTimer = setInterval(() => {
+      if (!document.hidden) scheduleSync(true);
+    }, 10000);
+  }
+
+  window.addEventListener('online', () => {
+    retryAfter.clear();
+    scheduleSync(true);
+  });
+  window.addEventListener('focus', () => scheduleSync(true));
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) scheduleSync(true);
+  });
+
+  return {
+    account, binding, configure, configuration: () => ({ ...config }), connect, disconnect,
+    openShared, saveList, scheduleSync, setActiveList, shareList, syncList,
+    prepareConnection: () => loadIdentityLibrary(),
+  };
+}
