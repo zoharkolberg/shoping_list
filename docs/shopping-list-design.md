@@ -102,13 +102,14 @@ A key, B value: app_type=shopping_list, schema_version=1, list_id, list_type=sho
 כותרות ומבנה נבדקים לפני כתיבה; UUID כפול או מבנה לא מוכר חוסמים כתיבה לאזור הבעייתי. RAW לכתיבה, UNFORMATTED_VALUE לקריאה. מיון רק בתצוגה; אין מחיקה פיזית, מיון פיזי או שינוי עמודות ב-Sheets כחלק משימוש נתמך. תאריכים אינם שעון סמכותי. שינוי ידני בגיליון נתמך רק בערכים תקינים; שינוי מבני עלול לגרום לעדכון שורה שגויה. לבדוק Developer Metadata ב-POC; אין הבטחה שהוא פותר כל מרוץ.
 
 ## 6. אחסון מקומי
-IndexedDB בשם shopping_lists_db; גרסה נפרדת מגרסת הקוד ומגרסת Sheets. מפתחות מורכבים לפי account_id (Google sub) ו-list_id. שמונה מאגרים:
+IndexedDB בשם shopping_lists_db; גרסה נפרדת מגרסת הקוד ומגרסת Sheets. המפתחות משלבים מזהה חשבון ומזהה רשימה לפי הצורך.
 | מאגר | מפתח | נתונים |
 |---|---|---|
 | accounts | account_id | email, last_login_at; ללא token |
 | lists | account_id,list_id | spreadsheet_id, name, list_type, owned_by_me, can_edit/share/copy, hidden, cache_ready, sync_status, last_synced_at, last_opened_at, remote_snapshot |
 | items | account_id,list_id,item_id | כל שדות Items ומצב אחרון בענן |
 | categories | account_id,list_id,category_id | שדות Categories ומצב אחרון בענן |
+| list_vocabulary | account_id,list_id,normalized_name | שם מוצר, כינויים, יחידה ומחלקה להצעות ברשימה זו |
 | personal_catalog | account_id,product_id | name, normalized_name, aliases, preferred_category_id/name, preferred_unit_id, usage_count, last_used_at, updated_at |
 | preferences | account_id,setting_key | סדר אישי, סדר מותאם לרשימה, תצוגה |
 | operations | operation_id | חשבון, רשימה, סוג, יעד, base_values, changes, sequence, created_at, status, retry_count, last_error, depends_on |
@@ -120,6 +121,8 @@ IndexedDB בשם shopping_lists_db; גרסה נפרדת מגרסת הקוד ומ
 products.json: product_id, name, aliases[], default_category_id, default_unit_id. יעד מוצע 200–300 מוצרי יסוד ישראליים, ללא מותגים. categories.json: category_id, name, default_order, icon אופציונלי. units.json: unit_id, name, short_name.
 מחלקות מוצעות: ירקות ופירות; לחמים ומאפים; חלב ותחליפים; ביצים; בשר ועוף; דגים; קפואים; שימורים; אורז/פסטה/קטניות; תבלינים ואפייה; שמנים ורטבים; חטיפים וממתקים; משקאות; ניקיון ומשק בית; טיפוח והיגיינה; תינוקות; חיות מחמד; אחר. יחידות: יחידות, ק״ג, גרם, ליטר, מ״ל, חבילה, בקבוק, קופסה, שקית, מארז, צרור.
 נרמול רווחים ופיסוק וכינויים; התאמה מדויקת, תחילית, כינוי, חלקי; דירוג שימוש אישי. העדפה אישית גוברת על מובנית; אם מחלקה מותאמת אינה קיימת, חיפוש שם מקביל או ברירת מחדל/אחר. למידה אינה משנה רשומות קיימות. סדר אישי נשמר במכשיר, מחלקה חדשה לפני אחר, מיון עברי באמצעות Intl.Collator. אין סנכרון קטלוג אישי בין מכשירים.
+
+בגרסה המקומית, בעת הקלדת מוצר חדש אפשר לבחור ״הוספה לאוצר מילים״ לפני ההוספה לרשימת הקניות. המוצר מופיע בהמשך בהשלמה ברשימה זו עם היחידה והמחלקה שנבחרו. הכמות וההערות נשמרות בפריט הקנייה.
 
 ## 8. סנכרון ו-Offline
 כל שינוי נשמר מקומית תחילה. מנוע אחד לחשבון בכל מתחם אחסון; לבדוק Web Locks ו-BroadcastChannel ותוכנית חלופה. אין נעילה בין מכשירים. מחזור: אימות חשבון והרשאה → קריאת ענן → קריאת תור וגרסאות בסיס → מיזוג → כתיבה נקודתית → אימות לפי הצורך → עדכון snapshot ותור בעסקה → רענון תצוגה. פעולות חדשות שנוצרו בזמן המחזור אינן נדרסות ואינן מסומנות כאילו נשלחו. Pull משמר overlay של פעולות מקומיות.

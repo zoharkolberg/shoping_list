@@ -49,6 +49,9 @@
         </div>
         <div id="product-suggestions" role="listbox" aria-label="הצעות למוצרים" hidden></div>
         <p id="catalog-error" role="status" hidden>קטלוג המוצרים אינו זמין כרגע. אפשר להוסיף פריטים ידנית.</p>
+        <label id="vocabulary-option" class="vocabulary-option" hidden>
+          <input name="save_to_vocabulary" type="checkbox">הוספה לאוצר מילים
+        </label>
         <details id="options">
           <summary>פרטי הפריט</summary>
           <div class="fields" id="add-fields"></div>
@@ -56,10 +59,6 @@
       </form>
       <p id="shopping-progress"></p>
       <div id="removal-feedback"></div>
-      <div id="purchase-feedback" hidden>
-        <span id="purchase-message" role="status"></span>
-        <button id="undo-purchase" type="button">ביטול סימון</button>
-      </div>
       <div id="active"></div>
       <details id="purchased" class="card">
         <summary id="purchased-count">נרכשו (0)</summary>

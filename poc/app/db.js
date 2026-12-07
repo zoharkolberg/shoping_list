@@ -1,13 +1,14 @@
 import { categories, itemFields, normalizeName } from './catalog.js';
 
 export const DATABASE = 'shopping_lists_db';
-const VERSION = 1;
+const VERSION = 2;
 const ACCOUNT = 'local-fixture:task-006';
 const stores = {
   accounts: 'account_id',
   lists: ['account_id', 'list_id'],
   items: ['account_id', 'list_id', 'item_id'],
   categories: ['account_id', 'list_id', 'category_id'],
+  list_vocabulary: ['account_id', 'list_id', 'normalized_name'],
   personal_catalog: ['account_id', 'product_id'],
   preferences: ['account_id', 'setting_key'],
   operations: 'operation_id',
@@ -17,11 +18,13 @@ const stores = {
 export function openDatabase() {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DATABASE, VERSION);
+    let blocked = false;
     request.onupgradeneeded = () => {
       for (const [name, keyPath] of Object.entries(stores)) {
+        if (request.result.objectStoreNames.contains(name)) continue;
         const store = request.result.createObjectStore(name, { keyPath });
         if (name === 'lists') store.createIndex('account', 'account_id');
-        if (['items', 'categories', 'operations', 'conflicts'].includes(name)) {
+        if (['items', 'categories', 'operations', 'conflicts', 'list_vocabulary'].includes(name)) {
           store.createIndex('list', ['account_id', 'list_id']);
         }
         if (['operations', 'conflicts'].includes(name)) {
@@ -30,9 +33,16 @@ export function openDatabase() {
       }
     };
     request.onerror = () => reject(request.error);
-    request.onblocked = () => reject(new Error('יש לסגור חלונות אחרים של הרשימה ולנסות שוב.'));
+    request.onblocked = () => {
+      blocked = true;
+      reject(new Error('יש לסגור חלונות אחרים של הרשימה ולנסות שוב.'));
+    };
     request.onsuccess = () => {
       const db = request.result;
+      if (blocked) {
+        db.close();
+        return;
+      }
       db.onversionchange = () => db.close();
       resolve(db);
     };
@@ -82,15 +92,21 @@ export function browseLists(db) {
 }
 
 export function reopen(db, listId) {
-  return transact(db, ['lists', 'items'], 'readonly', (tx, read, done) => {
-    read(tx.objectStore('lists').get(listKey(listId)), (list) => {
+  const key = listKey(listId);
+  return transact(db, ['lists', 'items', 'list_vocabulary'], 'readonly', (tx, read, done) => {
+    read(tx.objectStore('lists').get(key), (list) => {
       if (!list || list.trashed_at) {
         done(null);
         return;
       }
-      read(tx.objectStore('items').index('list').getAll(listKey(list.list_id)), (items) => {
-        done({ list, items });
+      const snapshot = { list, items: [], vocabulary: [] };
+      read(tx.objectStore('items').index('list').getAll(key), (items) => {
+        snapshot.items = items;
       });
+      read(tx.objectStore('list_vocabulary').index('list').getAll(key), (vocabulary) => {
+        snapshot.vocabulary = vocabulary;
+      });
+      done(snapshot);
     });
   });
 }
@@ -177,7 +193,7 @@ export function restoreList(db, listId) {
 }
 
 export function deleteTrashedList(db, listId) {
-  const related = ['items', 'categories', 'operations', 'conflicts'];
+  const related = ['items', 'categories', 'operations', 'conflicts', 'list_vocabulary'];
   const key = listKey(listId);
   return transact(db, ['lists', ...related], 'readwrite', (tx, read) => {
     const lists = tx.objectStore('lists');
@@ -209,8 +225,8 @@ function writeItem(tx, list, previous, changes) {
   enqueue(tx, list, previous ? 'UPDATE_ITEM' : 'ADD_ITEM', item_id, base, delta);
 }
 
-function changeList(db, listId, change) {
-  return transact(db, ['lists', 'items', 'operations'], 'readwrite', (tx, read, done) => {
+function changeList(db, listId, change, extraStores = []) {
+  return transact(db, ['lists', 'items', 'operations', ...extraStores], 'readwrite', (tx, read, done) => {
     read(tx.objectStore('lists').get(listKey(listId)), (list) => {
       if (!list || list.trashed_at) throw new Error('הרשימה אינה זמינה. יש לפתוח אותה מחדש.');
       change(tx, read, done, list);
@@ -220,12 +236,24 @@ function changeList(db, listId, change) {
 
 export function addItem(db, listId, input, choice) {
   const fields = itemFields(input);
+  const saveToVocabulary = input.save_to_vocabulary === true;
   return changeList(db, listId, (tx, read, done, list) => {
+    function write(previous, changes) {
+      writeItem(tx, list, previous, changes);
+      if (!saveToVocabulary) return;
+      const { name, unit_id, category_id } = fields;
+      const normalized_name = normalizeName(name.replace(/\p{M}/gu, '')) || normalizeName(name);
+      tx.objectStore('list_vocabulary').put({
+        account_id: ACCOUNT, list_id: listId, normalized_name, name, aliases: [],
+        default_unit_id: unit_id, default_category_id: category_id,
+      });
+    }
+
     read(tx.objectStore('items').index('list').getAll(listKey(listId)), (items) => {
       const matches = items.filter((item) => !item.deleted && item.unit_id === fields.unit_id &&
         item.notes === fields.notes && normalizeName(item.name) === normalizeName(fields.name));
       if (choice?.action === 'separate' || (!choice && matches.length === 0)) {
-        writeItem(tx, list, null, fields);
+        write(null, fields);
         return;
       }
       const match = matches.find((item) => item.item_id === choice?.itemId);
@@ -240,9 +268,9 @@ export function addItem(db, listId, input, choice) {
       if (changes.quantity !== undefined && !Number.isFinite(changes.quantity)) {
         throw new Error('הכמות גדולה מדי.');
       }
-      writeItem(tx, list, match, changes);
+      write(match, changes);
     });
-  });
+  }, saveToVocabulary ? ['list_vocabulary'] : []);
 }
 
 function changeItem(db, listId, itemId, getChanges) {
