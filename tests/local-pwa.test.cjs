@@ -315,6 +315,84 @@ test('Hebrew product suggestions handle touch release after the search field blu
   assert.equal(await menu.isVisible(), false);
 });
 
+test('list vocabulary is opt-in, survives reopening, and is private to the selected list', async (t) => {
+  const { page } = await setup(t, 320);
+  page.setDefaultTimeout(5000);
+  await create(page);
+  const input = page.locator('#add-name');
+  const remember = page.getByRole('checkbox', { name: 'הוספה לאוצר מילים' });
+  const option = page.getByRole('option', { name: 'חליטת זוטה', exact: true });
+  await input.fill('תפוחים');
+  await page.getByRole('option', { name: 'תפוח', exact: true }).waitFor();
+  assert.equal(await remember.isVisible(), false);
+  await input.fill('חליטת זוטה');
+  assert.equal(await remember.isChecked(), false);
+  await remember.check();
+  await page.locator('#options summary').click();
+  const fields = page.locator('#add');
+  await fields.getByLabel('כמות').fill('3');
+  await fields.getByLabel('יחידה').selectOption('bag');
+  await fields.getByLabel('מחלקה').selectOption('drinks');
+  await fields.getByLabel('הערות').fill('להזמנה ראשונה');
+  await fields.getByRole('button', { name: 'הוספה', exact: true }).click();
+  await page.getByRole('button', { name: 'עריכת חליטת זוטה', exact: true }).waitFor();
+  await add(page, 'אבקה ירחית');
+  await page.reload();
+  await input.fill('אבקה ירח');
+  assert.equal(await page.getByRole('option', { name: 'אבקה ירחית', exact: true }).count(), 0);
+  await input.fill('חליטת זו');
+  await option.tap();
+  await page.waitForFunction(() => document.querySelectorAll('#active .row').length === 3);
+  const { items } = await snapshot(page);
+  const recalled = items.find((item) => item.name === 'חליטת זוטה' && !item.notes);
+  assert.deepEqual([recalled.quantity, recalled.unit_id, recalled.category_id], [1, 'bag', 'drinks']);
+
+  await page.getByRole('button', { name: 'כל הרשימות' }).click();
+  await create(page, 'רשימת דמה אחרת');
+  await input.fill('חליטת זו');
+  assert.equal(await option.count(), 0);
+  await remember.waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+});
+
+test('list vocabulary upgrades an existing v1 database without losing local data', async (t) => {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  const seed = new URL('seed-v1', app).href;
+  await context.route(seed, (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  const page = await context.newPage();
+  await page.goto(seed);
+  await page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('shopping_lists_db', 1);
+    request.onupgradeneeded = () => {
+      const account_id = 'local-fixture:task-006';
+      const list_id = crypto.randomUUID();
+      const created_at = new Date().toISOString();
+      const lists = request.result.createObjectStore('lists', { keyPath: ['account_id', 'list_id'] });
+      lists.createIndex('account', 'account_id');
+      const items = request.result.createObjectStore('items', { keyPath: ['account_id', 'list_id', 'item_id'] });
+      items.createIndex('list', ['account_id', 'list_id']);
+      lists.add({ account_id, list_id, created_at, name: 'רשימה מגרסה קודמת',
+        list_type: 'shopping', owned_by_me: true, can_edit: true, sequence: 2 });
+      items.add({ account_id, list_id, created_at, item_id: crypto.randomUUID(), name: 'חלב',
+        quantity: 2, unit_id: 'piece', category_id: 'dairy', notes: '', completed: false });
+    };
+    request.onsuccess = () => { request.result.close(); resolve(); };
+    request.onerror = () => reject(request.error);
+  }));
+  await page.goto(app);
+  await openList(page, 'רשימה מגרסה קודמת');
+  await page.getByRole('button', { name: 'עריכת חלב', exact: true }).waitFor({ timeout: 5000 });
+  const { items } = await snapshot(page);
+  assert.equal(items[0].quantity, 2);
+  await page.locator('#add-name').fill('חליטת זוטה');
+  await page.getByRole('checkbox', { name: 'הוספה לאוצר מילים' }).check();
+  await page.getByRole('button', { name: 'הוספה', exact: true }).click();
+  await page.getByRole('button', { name: 'עריכת חליטת זוטה' }).waitFor();
+  await page.locator('#add-name').fill('חליטת זו');
+  await page.getByRole('option', { name: 'חליטת זוטה', exact: true }).waitFor();
+});
+
 test('legacy lists can be opened, renamed, trashed, restored and kept separate from new lists', async (t) => {
   const { page } = await setup(t, 320);
   const legacyId = await page.evaluate(async () => {
@@ -574,7 +652,7 @@ test('project root opens the shopping application', async (t) => {
   await page.getByRole('heading', { name: 'הרשימות שלי' }).waitFor();
 });
 
-test('purchase feedback, removal undo and reset persist across reload', async (t) => {
+test('purchase toggles, removal undo and reset persist across reload', async (t) => {
   const { page } = await setup(t);
   await create(page);
   await add(page, 'מלפפון');
@@ -585,8 +663,11 @@ test('purchase feedback, removal undo and reset persist across reload', async (t
   await progress(0, 2);
   await toggle('מלפפון').click();
   await progress(1, 2);
-  await page.locator('#undo-purchase').click();
+  assert.equal(await page.getByText(/סומן כנרכש/).count(), 0);
+  await page.locator('#purchased-count').click();
+  await toggle('מלפפון').click();
   await progress(0, 2);
+  await page.locator('#purchased-count').click();
 
   await page.getByRole('button', { name: 'עריכת אגס' }).click();
   await page.locator('#remove-item').click();

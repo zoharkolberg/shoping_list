@@ -24,7 +24,6 @@ let listToDelete;
 const removeDialog = byId('confirm-remove');
 const resetDialog = byId('confirm-reset');
 let resetSelection;
-let recentPurchase;
 let refreshRevision = 0;
 
 function element(tag, text) {
@@ -60,7 +59,7 @@ function addFields(container) {
 
 addFields(byId('add-fields'));
 addFields(byId('edit-fields'));
-attachProductPicker(addForm);
+const setVocabulary = attachProductPicker(addForm);
 
 function showError(id, error) {
   const node = byId(id);
@@ -94,11 +93,7 @@ function row(item) {
     toggle.checked = item.completed;
     toggle.disabled = true;
     try {
-      const { ok } = await commit(() => setItemCompleted(db, item.list_id, item.item_id, completed));
-      if (ok && completed && current?.list.list_id === item.list_id) {
-        recentPurchase = item.item_id;
-        renderPurchaseFeedback();
-      }
+      await commit(() => setItemCompleted(db, item.list_id, item.item_id, completed));
     } finally {
       toggle.disabled = false;
     }
@@ -139,16 +134,7 @@ function listButton(label, action) {
   return button;
 }
 
-function renderPurchaseFeedback() {
-  const item = current?.items.find((entry) =>
-    entry.item_id === recentPurchase && entry.completed && !entry.deleted);
-  if (!item) recentPurchase = null;
-  byId('purchase-feedback').hidden = !item;
-  byId('purchase-message').textContent = item ? 'סומן כנרכש: ' + item.name : '';
-}
-
 function renderOverview(lists) {
-  recentPurchase = null;
   if (current) {
     for (const dialog of [manageDialog, trashDialog, editDialog, duplicateDialog, removeDialog, resetDialog]) dialog.close();
   }
@@ -200,7 +186,6 @@ function renderList(snapshot) {
   if (current?.list.list_id !== snapshot.list.list_id) {
     clearAdd();
     purchased.open = false;
-    recentPurchase = null;
     deleteListDialog.close();
     removeDialog.close();
     resetDialog.close();
@@ -209,10 +194,10 @@ function renderList(snapshot) {
     duplicateDialog.close();
   }
   current = snapshot;
+  setVocabulary(snapshot.vocabulary);
   byId('list-overview').hidden = true;
   byId('shopping').hidden = false;
   byId('heading').textContent = current.list.name;
-  renderPurchaseFeedback();
   const focused = document.activeElement;
   const items = current.items.filter((item) => !item.deleted);
   const active = items.filter((item) => !item.completed);
@@ -391,6 +376,7 @@ function clearAdd() {
 lock(addForm, async (input) => {
   const listId = current?.list.list_id;
   if (!listId) return;
+  input.save_to_vocabulary = input.save_to_vocabulary === 'on';
   const { ok, result } = await commit(() => addItem(db, listId, input));
   if (!ok || current?.list.list_id !== listId) return;
   if (result) {
@@ -431,22 +417,6 @@ duplicateDialog.addEventListener('close', () => byId('add-name').focus());
 editDialog.addEventListener('close', () => {
   const selector = 'button[data-item="' + CSS.escape(editing.item_id) + '"]';
   document.querySelector(selector)?.focus();
-});
-
-byId('undo-purchase').addEventListener('click', async (event) => {
-  const button = event.currentTarget;
-  const itemId = recentPurchase;
-  const listId = current?.list.list_id;
-  if (!listId || !itemId) return;
-  button.disabled = true;
-  try {
-    const { ok } = await commit(() => setItemCompleted(db, listId, itemId, false));
-    if (ok && current?.list.list_id === listId) {
-      document.querySelector('input[data-item="' + CSS.escape(itemId) + '"]')?.focus();
-    }
-  } finally {
-    button.disabled = false;
-  }
 });
 
 byId('remove-item').addEventListener('click', () => {

@@ -12,12 +12,27 @@ function matchRank(product, query) {
     ? 3 : Infinity;
 }
 
+function prepareProducts(entries) {
+  return entries
+    .filter((product) => Object.hasOwn(categories, product.default_category_id) &&
+      Object.hasOwn(units, product.default_unit_id))
+    .map((product) => ({
+      ...product,
+      normalizedName: normalize(product.name),
+      normalizedAliases: product.aliases.map(normalize),
+    }));
+}
+
 export function attachProductPicker(form) {
   const input = form.elements.namedItem('name');
   const menu = form.querySelector('#product-suggestions');
   const error = form.querySelector('#catalog-error');
+  const vocabularyOption = form.querySelector('#vocabulary-option');
+  const saveVocabulary = form.elements.namedItem('save_to_vocabulary');
   const defaults = { category_id: 'other', unit_id: 'piece' };
   const overrides = new Set();
+  let catalog = [];
+  let vocabulary = [];
   let products = [];
   let options = [];
   let activeIndex = -1;
@@ -39,9 +54,15 @@ export function attachProductPicker(form) {
     input.removeAttribute('aria-activedescendant');
   }
 
+  function offerVocabularySave(visible) {
+    vocabularyOption.hidden = !visible;
+    if (!visible) saveVocabulary.checked = false;
+  }
+
   function selectProduct(product) {
     input.value = product.name;
     applyDefaults(product);
+    offerVocabularySave(false);
     closeMenu();
     form.requestSubmit();
   }
@@ -96,8 +117,16 @@ export function attachProductPicker(form) {
 
   function updateDefaults() {
     const query = normalize(input.value);
-    applyDefaults(products.find((product) => product.normalizedName === query) ??
-      products.find((product) => product.normalizedAliases.includes(query)));
+    const match = products.find((product) => product.normalizedName === query) ??
+      products.find((product) => product.normalizedAliases.includes(query));
+    applyDefaults(match);
+    offerVocabularySave(Boolean(query && !match));
+  }
+
+  function updateProducts() {
+    const savedNames = new Set(vocabulary.map((product) => product.normalizedName));
+    products = [...vocabulary, ...catalog.filter((product) => !savedNames.has(product.normalizedName))];
+    updateDefaults();
   }
 
   for (const field of Object.keys(defaults)) {
@@ -148,6 +177,7 @@ export function attachProductPicker(form) {
   });
   form.addEventListener('reset', () => {
     overrides.clear();
+    offerVocabularySave(false);
     closeMenu();
   });
 
@@ -156,17 +186,15 @@ export function attachProductPicker(form) {
       if (!response.ok) throw new Error('Product catalog unavailable');
       return response.json();
     })
-    .then((catalog) => {
-      products = catalog
-        .filter((product) => Object.hasOwn(categories, product.default_category_id) &&
-          Object.hasOwn(units, product.default_unit_id))
-        .map((product) => ({
-          ...product,
-          normalizedName: normalize(product.name),
-          normalizedAliases: product.aliases.map(normalize),
-        }));
-      updateDefaults();
+    .then((entries) => {
+      catalog = prepareProducts(entries);
+      updateProducts();
       if (document.activeElement === input) showMenu();
     })
     .catch(() => { error.hidden = false; });
+
+  return (entries) => {
+    vocabulary = prepareProducts(entries);
+    updateProducts();
+  };
 }
