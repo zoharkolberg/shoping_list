@@ -74,6 +74,10 @@ function transact(db, names, mode, work) {
 
 const listKey = (listId) => [ACCOUNT, listId];
 
+function normalizeVocabularyName(name) {
+  return normalizeName(name.replace(/\p{M}/gu, '')) || normalizeName(name);
+}
+
 export function browseLists(db) {
   return transact(db, ['lists', 'items'], 'readonly', (tx, read, done) => {
     read(tx.objectStore('lists').index('account').getAll(ACCOUNT), (lists) => {
@@ -242,7 +246,7 @@ export function addItem(db, listId, input, choice) {
       writeItem(tx, list, previous, changes);
       if (!saveToVocabulary) return;
       const { name, unit_id, category_id } = fields;
-      const normalized_name = normalizeName(name.replace(/\p{M}/gu, '')) || normalizeName(name);
+      const normalized_name = normalizeVocabularyName(name);
       tx.objectStore('list_vocabulary').put({
         account_id: ACCOUNT, list_id: listId, normalized_name, name, aliases: [],
         default_unit_id: unit_id, default_category_id: category_id,
@@ -273,20 +277,19 @@ export function addItem(db, listId, input, choice) {
   }, saveToVocabulary ? ['list_vocabulary'] : []);
 }
 
-function changeItem(db, listId, itemId, getChanges) {
+function changeItem(db, listId, itemId, change, extraStores) {
   return changeList(db, listId, (tx, read, done, list) => {
     read(tx.objectStore('items').get([...listKey(listId), itemId]), (item) => {
       if (!item || item.deleted) throw new Error('הפריט אינו זמין.');
-      const changes = getChanges(item);
-      if (Object.keys(changes).length) writeItem(tx, list, item, changes);
+      change({ tx, read, list, item });
     });
-  });
+  }, extraStores);
 }
 
 export function setItemCompleted(db, listId, itemId, completed) {
-  return changeItem(db, listId, itemId, (item) => (
-    item.completed === completed ? {} : { completed }
-  ));
+  return changeItem(db, listId, itemId, ({ tx, list, item }) => {
+    if (item.completed !== completed) writeItem(tx, list, item, { completed });
+  });
 }
 
 export function updateItem(db, listId, itemId, input, original) {
@@ -298,7 +301,21 @@ export function updateItem(db, listId, itemId, input, original) {
     changes.quantity = fields.quantity;
     changes.unit_id = fields.unit_id;
   }
-  return changeItem(db, listId, itemId, () => changes);
+  const vocabularyName = normalizeVocabularyName(original.name ?? '');
+  const updateVocabulary = 'category_id' in changes &&
+    normalizeVocabularyName(fields.name) === vocabularyName;
+  return changeItem(db, listId, itemId, ({ tx, read, list, item }) => {
+    if (!Object.keys(changes).length) return;
+    writeItem(tx, list, item, changes);
+    if (!updateVocabulary || normalizeVocabularyName(item.name) !== vocabularyName) return;
+
+    const vocabulary = tx.objectStore('list_vocabulary');
+    read(vocabulary.get([...listKey(listId), vocabularyName]), (entry) => {
+      if (entry && entry.default_category_id !== changes.category_id) {
+        vocabulary.put({ ...entry, default_category_id: changes.category_id });
+      }
+    });
+  }, updateVocabulary ? ['list_vocabulary'] : []);
 }
 
 export function removeItem(db, listId, itemId) {

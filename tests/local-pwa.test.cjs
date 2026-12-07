@@ -355,6 +355,33 @@ test('list vocabulary is opt-in, survives reopening, and is private to the selec
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
 });
 
+test('list vocabulary remembers the category changed in an existing item', async (t) => {
+  const { page } = await setup(t, 320);
+  page.setDefaultTimeout(5000);
+  await create(page);
+  const input = page.locator('#add-name');
+  const product = 'חליטת זוטה';
+  await input.fill(product);
+  await page.getByRole('checkbox', { name: 'הוספה לאוצר מילים' }).check();
+  await page.getByRole('button', { name: 'הוספה', exact: true }).click();
+  await page.getByRole('button', { name: 'עריכת ' + product, exact: true }).click();
+  const edit = page.getByRole('dialog');
+  await edit.getByLabel('מחלקה').selectOption('drinks');
+  await edit.getByLabel('הערות').fill('לפריט הזה בלבד');
+  await edit.getByRole('button', { name: 'שמירה', exact: true }).click();
+  await edit.waitFor({ state: 'hidden' });
+
+  await page.reload();
+  await input.fill('חליטת זו');
+  await page.getByRole('listbox')
+    .getByRole('group', { name: 'משקאות', exact: true })
+    .getByRole('option', { name: product, exact: true }).tap();
+  await page.waitForFunction(() => document.querySelectorAll('#active .row').length === 2);
+  const { items } = await snapshot(page);
+  assert.deepEqual(items.map((item) => item.category_id), ['drinks', 'drinks']);
+  assert.equal(items.filter((item) => item.notes === '').length, 1);
+});
+
 test('list vocabulary upgrades an existing v1 database without losing local data', async (t) => {
   const context = await browser.newContext();
   t.after(() => context.close());
