@@ -1,3 +1,5 @@
+import { categories as builtInCategories, units } from "./app/catalog.js";
+
 const drive = "https://www.googleapis.com/drive/v3/files";
 const sheets = "https://sheets.googleapis.com/v4/spreadsheets";
 const mime = "application/vnd.google-apps.spreadsheet";
@@ -11,6 +13,10 @@ const schemas = {
   Metadata: ["key", "value"],
 };
 const tabs = Object.keys(schemas);
+const itemGroups = [
+  ["name"], ["quantity", "unit_id"], ["category_id"], ["completed"], ["notes"], ["deleted"],
+];
+const itemFields = schemas.Items;
 const syntheticUnit = "piece";
 const otherCategory = ["other", "אחר", true, true];
 const fileId = value => typeof value === "string" && /^[a-zA-Z0-9_-]+$/.test(value);
@@ -128,6 +134,86 @@ function uniqueRows(rows, validId, duplicateCode) {
   });
 }
 
+function inventory(itemValues, categoryValues) {
+  const builtIn = id => Object.hasOwn(builtInCategories, id);
+  const categoryRows = uniqueRows(categoryValues, id => builtIn(id) || uuid(id), "schema");
+  requireValid(categoryRows.every(({ id, row }) => row.length === 4 && text(row[1]) &&
+    row[2] === builtIn(id) && typeof row[3] === "boolean"));
+  const byCategory = new Map(categoryRows.map(category => [category.id, category]));
+  requireValid(byCategory.get(otherCategory[0])?.row[3] === true);
+  const itemRows = uniqueRows(itemValues, uuid, "duplicateItem");
+  for (const item of itemRows) {
+    const { row } = item;
+    requireValid(row.length === 10 && text(row[1]) && Number.isFinite(row[2]) && row[2] > 0 &&
+      typeof row[3] === "string" && Object.hasOwn(units, row[3]) && typeof row[4] === "string" &&
+      (builtIn(row[4]) || uuid(row[4])) &&
+      typeof row[5] === "boolean" && typeof row[6] === "string" &&
+      timestamp(row[7]) && timestamp(row[8]) && typeof row[9] === "boolean");
+    const category = byCategory.get(identity(row[4]));
+    requireValid(category);
+    item.needsCategoryRepair = !category.row[3];
+    item.displayCategory = (category.row[3] ? category : byCategory.get(otherCategory[0])).row[1];
+  }
+  return { items: itemRows, categories: categoryRows };
+}
+
+function initialRows(snapshot) {
+  const { list, items, categories } = snapshot ?? {};
+  requireValid(list?.owned_by_me === true && list.list_type === "shopping" &&
+    !list.trashed_at && text(list.account_id) && uuid(list.list_id) &&
+    text(list.name) && list.name.length <= 100 && timestamp(list.created_at) &&
+    Array.isArray(items) && Array.isArray(categories), "input");
+  function values(tab, rows) {
+    return rows.map(row => {
+      requireValid(row?.account_id === list.account_id && row.list_id === list.list_id, "input");
+      return schemas[tab].map(field => row[field]);
+    });
+  }
+  const itemValues = values("Items", items);
+  const categoryValues = values("Categories", categories);
+  const validated = inventory(itemValues, categoryValues);
+  requireValid(validated.items.length === itemValues.length &&
+    validated.categories.length === categoryValues.length, "input");
+  return { items: itemValues, categories: categoryValues };
+}
+
+function planItemUpdate(item, operation) {
+  const { target, changes, base_values: base } = operation;
+  const conflict = (field, base, local, remote) => ({ item_id: target, field, base, local, remote });
+  if (!item) return { conflicts: [conflict("missing", base, changes, null)] };
+  if (item.row[9] && !Object.hasOwn(changes, "deleted")) {
+    return { conflicts: [conflict("deleted", false, changes, true)] };
+  }
+
+  const expected = [];
+  const conflicts = [];
+  for (const group of itemGroups) {
+    if (!group.some(field => Object.hasOwn(changes, field))) continue;
+    requireValid(group.every(field => Object.hasOwn(changes, field) && Object.hasOwn(base, field)), "input");
+    const columns = group.map(field => itemFields.indexOf(field));
+    const before = group.map(field => base[field]);
+    const local = group.map(field => changes[field]);
+    const remote = columns.map(column => item.row[column]);
+    const same = (left, right) => left.every((value, index) => value === right[index]);
+
+    if (same(local, remote) || same(local, before)) continue;
+    if (same(before, remote)) {
+      expected.push(...columns.map((column, index) => [column, local[index]]));
+      continue;
+    }
+    const field = group.length === 1 ? group[0] : "quantity_unit";
+    const value = values => values.length === 1 ? values[0] :
+      Object.fromEntries(group.map((key, index) => [key, values[index]]));
+    conflicts.push(conflict(field, value(before), value(local), value(remote)));
+  }
+
+  if (expected.length === 0) return { conflicts };
+  expected.push([8, changes.updated_at]);
+  const row = [...item.row];
+  for (const [column, value] of expected) row[column] = value;
+  return { row, expected, conflicts };
+}
+
 export async function assertAccount(request, account) {
   const identity = await request("https://openidconnect.googleapis.com/v1/userinfo");
   requireValid(identity.sub === account.id && identity.email === account.email, "wrongAccount");
@@ -199,29 +285,10 @@ export function shoppingSheets(request, pending, account) {
       uuid(meta.get("list_id")) && (!file.appProperties?.list_id || meta.get("list_id") === file.appProperties.list_id) &&
       meta.get("list_type") === "shopping" &&
       timestamp(meta.get("created_at")));
-    let categoryRows;
-    let itemRows;
+    let rows;
     try {
-      const items = rowsFor("Items", valueRanges[0]?.values);
-      const categories = rowsFor("Categories", valueRanges[1]?.values);
-      categoryRows = uniqueRows(categories, id => id === otherCategory[0] || uuid(id), "schema");
-      requireValid(categoryRows.every(({ id, row }) => row.length === 4 && text(row[1]) &&
-        row[2] === (id === otherCategory[0]) && typeof row[3] === "boolean"));
-      const byCategory = new Map(categoryRows.map(category => [category.id, category]));
-      requireValid(byCategory.get(otherCategory[0])?.row[3] === true);
-      itemRows = uniqueRows(items, uuid, "duplicateItem");
-      for (const item of itemRows) {
-        const { row } = item;
-        requireValid(row.length === 10 && text(row[1]) && Number.isFinite(row[2]) && row[2] > 0 &&
-          row[3] === syntheticUnit && typeof row[4] === "string" &&
-          (row[4] === otherCategory[0] || uuid(row[4])) &&
-          typeof row[5] === "boolean" && typeof row[6] === "string" &&
-          timestamp(row[7]) && timestamp(row[8]) && typeof row[9] === "boolean");
-        const category = byCategory.get(identity(row[4]));
-        requireValid(category);
-        item.needsCategoryRepair = !category.row[3];
-        item.displayCategory = (category.row[3] ? category : byCategory.get(otherCategory[0])).row[1];
-      }
+      rows = inventory(rowsFor("Items", valueRanges[0]?.values),
+        rowsFor("Categories", valueRanges[1]?.values));
     } catch (error) {
       error.listId = meta.get("list_id");
       throw error;
@@ -231,40 +298,53 @@ export function shoppingSheets(request, pending, account) {
         list_id: meta.get("list_id"),
       },
     };
-    return { file: validated, items: itemRows, categories: categoryRows, metadata: meta };
+    return { file: validated, ...rows, metadata: meta };
   }
 
   function writeValues(id, data) {
     return request(spreadsheet(id) + "/values:batchUpdate", "POST", { valueInputOption: "RAW", data });
   }
 
-  function checkInitialSnapshot(snapshot, createdAt) {
-    requireValid(snapshot.items.length === 0 && snapshot.categories.length === 1 &&
-      otherCategory.every((value, index) => snapshot.categories[0].row[index] === value) &&
-      (!createdAt || snapshot.metadata.get("created_at") === createdAt), "initializing");
+  function checkInitialSnapshot(snapshot, operation) {
+    function matches(actual, expected) {
+      return actual.length === expected.length && expected.every((row, index) =>
+        row.every((value, column) => value === actual[index].row[column]));
+    }
+    const initial = operation.initial ?? { items: [], categories: [otherCategory] };
+    requireValid(matches(snapshot.items, initial.items) && matches(snapshot.categories, initial.categories) &&
+      (!operation.createdAt || snapshot.metadata.get("created_at") === operation.createdAt), "initializing");
   }
 
   async function initialize(file, operation) {
     const id = file.id;
     const layouts = await structure(id);
     requireValid(layouts.length === 1 && layouts[0].sheetType === "GRID");
+    const initial = operation.initial ?? { items: [], categories: [otherCategory] };
+    const itemGrid = initial.items.length >= 1000 ? { rowCount: initial.items.length + 1 } : null;
     await request(spreadsheet(id) + ":batchUpdate", "POST", { requests: [
       { updateSheetProperties: {
-        properties: { sheetId: layouts[0].sheetId, title: "Items" }, fields: "title",
+        properties: { sheetId: layouts[0].sheetId, title: "Items", ...(itemGrid && { gridProperties: itemGrid }) },
+        fields: itemGrid ? "title,gridProperties.rowCount" : "title",
       } },
-      ...tabs.slice(1).map(title => ({ addSheet: { properties: { title } } })),
+      ...tabs.slice(1).map(title => {
+        const properties = { title };
+        if (title === "Categories" && initial.categories.length >= 1000) {
+          properties.gridProperties = { rowCount: initial.categories.length + 1, columnCount: 4 };
+        }
+        return { addSheet: { properties } };
+      }),
     ] });
-    operation.createdAt = new Date().toISOString();
+    operation.createdAt ??= new Date().toISOString();
     const metadata = [
       ...Object.entries(properties), ["list_id", file.appProperties.list_id],
       ["list_type", "shopping"], ["created_at", operation.createdAt],
     ];
     await writeValues(id, [
-      { range: "Items!A1:J1", values: [schemas.Items] },
-      { range: "Categories!A1:D2", values: [schemas.Categories, otherCategory] },
+      { range: "Items!A1:J" + (initial.items.length + 1), values: [schemas.Items, ...initial.items] },
+      { range: "Categories!A1:D" + (initial.categories.length + 1), values: [schemas.Categories, ...initial.categories] },
       { range: "Metadata!A1:B6", values: [schemas.Metadata, ...metadata] },
     ]);
-    checkInitialSnapshot(await read(file), operation.createdAt);
+    checkInitialSnapshot(await read(file), operation);
     await markReady(file);
   }
 
@@ -311,6 +391,14 @@ export function shoppingSheets(request, pending, account) {
       }
     }
     return { candidates, identities: discovered };
+  }
+
+  async function findListMatches(listId, includeSharedMetadata) {
+    const files = await listFiles();
+    const matches = matchingFiles(files, listId);
+    if (!includeSharedMetadata) return matches;
+    const { identities } = await inspectCandidates(files.filter(file => !file.appProperties?.list_id));
+    return [...matches, ...matchingFiles(identities, listId)];
   }
 
   async function discover() {
@@ -381,7 +469,7 @@ export function shoppingSheets(request, pending, account) {
 
   async function verify(operation) {
     if (operation.type === "create") {
-      const matches = matchingFiles(await listFiles(), operation.listId);
+      const matches = await findListMatches(operation.listId, Boolean(operation.initial));
       requireValid(matches.length < 2, "duplicateList");
       requireValid(matches.length === 1, "uncertain");
       const id = matches[0].id;
@@ -397,7 +485,7 @@ export function shoppingSheets(request, pending, account) {
         }
         throw error;
       });
-      checkInitialSnapshot(snapshot, operation.createdAt);
+      checkInitialSnapshot(snapshot, operation);
       if (initializing) {
         requireValid(file.capabilities?.canEdit === true, "readOnly");
         await assertAccount(request, account);
@@ -406,8 +494,16 @@ export function shoppingSheets(request, pending, account) {
       return { snapshot };
     }
     const snapshot = await load(operation.id, operation.listId);
-    const item = snapshot.items.find(item => item.id === identity(operation.itemId));
-    requireValid(item && operation.expected.every(([column, value]) => item.row[column] === value), "uncertain");
+    if (operation.type === "rename") {
+      requireValid(snapshot.file.ownedByMe && snapshot.file.name === operation.name, "uncertain");
+      return { snapshot };
+    }
+    const items = new Map(snapshot.items.map(item => [item.id, item.row]));
+    const targets = operation.targets ?? [{ itemId: operation.itemId, expected: operation.expected }];
+    requireValid(targets.every(({ itemId, expected }) => {
+      const row = items.get(identity(itemId));
+      return row && expected.every(([column, value]) => row[column] === value);
+    }), "uncertain");
     return { snapshot };
   }
 
@@ -450,23 +546,180 @@ export function shoppingSheets(request, pending, account) {
     }
   }
 
-  async function create() {
-    const listId = crypto.randomUUID();
-    const operation = { type: "create", listId };
+  async function createCloudList(operation, name) {
+    const { listId } = operation;
     const appProperties = { ...properties, list_id: listId, initialization_status: "initializing" };
     await assertAccount(request, account);
     return mutate(operation, async () => {
+      if (operation.initial) {
+        const existing = await findListMatches(listId, true).catch(error => {
+          // Discovery precedes the Drive write, so this attempt is safe to retry.
+          error.writeOutcome = "notSent";
+          throw error;
+        });
+        if (existing.length > 1 || existing.some(file => !file.ownedByMe)) {
+          throw new SheetsError("duplicateList", undefined, "notSent");
+        }
+        if (existing.length) {
+          operation.createAccepted = true;
+          return;
+        }
+      }
       const file = await request(query(drive, { fields }), "POST", {
-        name: prefix + listId, mimeType: mime, appProperties, writersCanShare: false,
+        name: prefix + name, mimeType: mime, appProperties, writersCanShare: false,
       });
       operation.createAccepted = true;
       fileInfo(file, "initializing", true);
       requireValid(file.appProperties.list_id === listId && file.capabilities?.canEdit === true);
       operation.id = file.id;
-      const matches = matchingFiles(await listFiles(), listId);
+      const matches = await findListMatches(listId, Boolean(operation.initial));
       requireValid(matches.every(match => match.id === file.id), "duplicateList");
       await initialize(file, operation);
     });
+  }
+
+  function create() {
+    const listId = crypto.randomUUID();
+    return createCloudList({ type: "create", listId }, listId);
+  }
+
+  async function createFromSnapshot(snapshot, { verifyOnly = false } = {}) {
+    let operation;
+    try {
+      const initial = initialRows(snapshot);
+      const { list_id: listId, created_at: createdAt, name } = snapshot.list;
+      operation = { type: "create", listId, createdAt, initial };
+      if (!verifyOnly) return await createCloudList(operation, name);
+      await assertAccount(request, account);
+      if (!pending.operation) return await verify(operation);
+      requireValid(pending.operation.type === "create" && pending.operation.listId === listId, "pending");
+      return await reconcile();
+    } catch (error) {
+      if (!verifyOnly && !error.writeOutcome) {
+        error.writeOutcome = operation && pending.operation === operation ? "uncertain" : "notSent";
+      }
+      throw error;
+    }
+  }
+
+  async function applyItemOperation(id, listId, operation, { verifyOnly = false } = {}) {
+    let writeStarted = false;
+    function writing(writeOperation, write) {
+      requireValid(!pending.operation && !pending.sharing, "pending");
+      writeStarted = true;
+      return mutate(writeOperation, write);
+    }
+    try {
+      return await applyOperation(id, listId, operation, verifyOnly, writing);
+    } catch (error) {
+      if (!verifyOnly && !error.writeOutcome) error.writeOutcome = writeStarted ? "uncertain" : "notSent";
+      throw error;
+    }
+  }
+
+  async function applyOperation(id, listId, operation, verifyOnly, writing) {
+    requireValid(uuid(listId) && operation?.list_id === listId &&
+      operation.account_id === account.id, "wrongAccount");
+    const { type, target, changes, base_values: base } = operation;
+    const rename = type === "RENAME_LIST";
+    const reset = type === "RESET_COMPLETED";
+    const add = type === "ADD_ITEM";
+    const update = type === "UPDATE_ITEM" || type === "RESTORE_ITEM";
+    const remove = type === "DELETE_ITEM";
+    requireValid(uuid(target) && text(operation.operation_id) && (rename ||
+      ((add || update || remove || reset) && timestamp(changes?.updated_at))), "input");
+    if (rename) {
+      requireValid(listId === target && text(base?.name) && text(changes?.name) &&
+        changes.name.length <= 100, "input");
+    } else if (reset) {
+      requireValid(target === listId && Array.isArray(changes.item_ids) &&
+        changes.item_ids.length > 0 && changes.item_ids.every(uuid) &&
+        base?.completed === true && changes.completed === false, "input");
+    } else if (!add) {
+      const editable = itemGroups.flat();
+      requireValid(base && Object.keys(changes).every(field => field === "updated_at" ||
+        (editable.includes(field) && (field !== "deleted" || remove ||
+          (changes.deleted === false && base.deleted === true)))) &&
+        (!remove || changes.deleted === true), "input");
+    }
+
+    const pendingItem = pending.operation;
+    requireValid(!pending.sharing && (!pendingItem || (verifyOnly && !pendingItem.active &&
+      pendingItem.sourceId === operation.operation_id && pendingItem.id === id &&
+      pendingItem.listId === listId)), "pending");
+    const snapshot = verifyOnly ? await load(id, listId, false) : await writable(id, listId);
+    if (verifyOnly) await assertAccount(request, account);
+    const writeOperation = { type: "items", id, listId, sourceId: operation.operation_id };
+    if (rename) {
+      requireValid(snapshot.file.ownedByMe, "readOnly");
+      const remote = snapshot.file.name.slice(prefix.length);
+      if (pendingItem) {
+        const result = await reconcile();
+        return { ...result, conflicts: [] };
+      }
+      if (remote === changes.name || (!verifyOnly && changes.name === base.name)) {
+        return { snapshot, conflicts: [] };
+      }
+      requireValid(!verifyOnly, "uncertain");
+      if (remote !== base.name) {
+        return { snapshot, conflicts: [{ item_id: listId, field: "name", base: base.name, local: changes.name, remote }] };
+      }
+      const name = prefix + changes.name;
+      const result = await writing({ ...writeOperation, type: "rename", name },
+        () => request(query(driveFile(id), { fields }), "PATCH", { name }));
+      return { ...result, conflicts: [] };
+    }
+
+    const items = new Map(snapshot.items.map(item => [item.id, item]));
+    const categoryRows = snapshot.categories.map(category => category.row);
+    const checkRows = rows => inventory(rows, categoryRows);
+
+    if (add) {
+      const row = itemFields.map(field => field === "item_id" ? target : changes[field]);
+      checkRows([row]);
+      const existing = items.get(identity(target));
+      if (existing) {
+        requireValid(row.every((value, column) => existing.row[column] === value), "duplicateItem");
+        if (pendingItem) delete pending.operation;
+        return { snapshot, conflicts: [] };
+      }
+      requireValid(!verifyOnly, "uncertain");
+      requireValid(snapshot.items.every((item, index) => item.number === index + 2));
+      const expected = row.map((value, column) => [column, value]);
+      const result = await writing({ ...writeOperation, targets: [{ itemId: target, expected }] },
+        () => request(query(spreadsheet(id) + "/values/Items!A:J:append", {
+          valueInputOption: "RAW", insertDataOption: "OVERWRITE",
+        }), "POST", { values: [row] }));
+      return { ...result, conflicts: [] };
+    }
+
+    const targets = [];
+    const ranges = [];
+    const conflicts = [];
+    const itemIds = reset ? new Set(changes.item_ids.map(identity)) : [target];
+    for (const itemId of itemIds) {
+      const item = items.get(identity(itemId));
+      // A list-wide reset only touches selected items still available to edit.
+      if (reset && (!item || item.row[9])) continue;
+      const itemOperation = reset ? { ...operation, target: itemId } : operation;
+      const plan = planItemUpdate(item, itemOperation);
+      conflicts.push(...plan.conflicts);
+      if (!plan.expected) continue;
+      checkRows([plan.row]);
+      targets.push({ itemId, expected: plan.expected });
+      for (const [column, value] of plan.expected) {
+        const range = "Items!" + "ABCDEFGHIJ"[column] + item.number;
+        ranges.push({ range, values: [[value]] });
+      }
+    }
+    if (verifyOnly && pendingItem) {
+      const result = await reconcile();
+      return { ...result, conflicts };
+    }
+    if (!targets.length) return { snapshot, conflicts };
+    requireValid(!verifyOnly, "uncertain");
+    const result = await writing({ ...writeOperation, targets }, () => writeValues(id, ranges));
+    return { ...result, conflicts };
   }
 
   async function append(id, expectedListId) {
@@ -499,5 +752,8 @@ export function shoppingSheets(request, pending, account) {
       ]));
   }
 
-  return { discover, load, create, append, update, reconcile, diagnose, selected, getFile };
+  return {
+    discover, load, create, createFromSnapshot, applyItemOperation, append, update,
+    reconcile, diagnose, selected, getFile,
+  };
 }

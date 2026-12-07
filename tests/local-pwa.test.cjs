@@ -554,8 +554,9 @@ test('relative manifest, static-only worker cache and offline editing in a new t
   assert.deepEqual(shell, [
     'app.js', 'catalog.js', 'db.js', 'icon-192.png', 'icon-512.png',
     'icon-maskable-512.png', 'index.html', 'manifest.webmanifest', 'style.css',
-    'product-picker.js', 'products.json',
-  ].map((path) => app + path).sort());
+    'product-picker.js', 'products.json', 'cloud.js', 'cloud-sync.js',
+    '../picker.js', '../sharing.js', '../sheets.js',
+  ].map((path) => new URL(path, app).href).sort());
   await page.close();
   await context.setOffline(true);
   const offline = await context.newPage();
@@ -589,14 +590,16 @@ test('first shell failure is visible and retryable; a complete update waits', as
     '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json',
   };
   const directory = new URL(app).pathname;
+  const dependencies = new Map(['picker.js', 'sharing.js', 'sheets.js'].map((file) =>
+    [new URL('../' + file, app).pathname, '../' + file]));
   let revision = '1';
   let missingAsset = 'icon-maskable-512.png';
   const server = createServer(async (request, response) => {
     const path = new URL(request.url, app).pathname;
-    const file = path === directory ? 'index.html' : path.slice(directory.length);
+    const file = dependencies.get(path) ?? (path === directory ? 'index.html' : path.slice(directory.length));
     try {
-      if (!path.startsWith(directory) || !/^[\w.-]+$/.test(file) ||
-          file === missingAsset) throw new Error('missing');
+      const localAsset = path.startsWith(directory) && /^[\w.-]+$/.test(file);
+      if ((!localAsset && !dependencies.has(path)) || file === missingAsset) throw new Error('missing');
       let bytes = await readFile(join(root, file));
       if (file === 'sw.js') {
         bytes = bytes.toString().replace(/const version = prefix \+ '\d+';/,

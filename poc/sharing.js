@@ -84,7 +84,7 @@ export function shoppingSharing(request, service, account, pending) {
     }
   }
 
-  async function change(id, listId, action, { email, role, permissionId, currentRole } = {}) {
+  async function change(id, listId, action, { email, role, permissionId, currentRole, notify = false } = {}) {
     requirePermission(!pending.operation && !pending.sharing, "pending");
     requirePermission(["add", "role", "remove", "restrict"].includes(action) &&
       (!["add", "role"].includes(action) || roles.has(role)), "sharingInput");
@@ -120,7 +120,7 @@ export function shoppingSharing(request, service, account, pending) {
       try {
         const fields = "id,type,role";
         if (action === "add") {
-          await request(endpoint(id, { fields, sendNotificationEmail: "false" }), "POST",
+          await request(endpoint(id, { fields, sendNotificationEmail: String(notify) }), "POST",
             { type: "user", role, emailAddress: email });
         } else if (action === "role") {
           await request(endpoint(id, { fields }, permissionId), "PATCH", { role });
