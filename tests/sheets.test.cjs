@@ -158,6 +158,54 @@ async function setup(t, data = [], { clock = false } = {}) {
   return { page, files, calls, hooks, click, status, discover, load, writes, connect };
 }
 
+test('cloud initialization preserves a local catalog snapshot and does not recreate a ready list', async t => {
+  const { page, files, writes } = await setup(t);
+  const local = 'local-fixture:task-006';
+  const key = { account_id: local, list_id: listId };
+  const snapshot = {
+    list: { ...key, list_type: 'shopping', name: 'רשימת דמה', created_at: now, owned_by_me: true },
+    items: [{ ...key, item_id: itemId, name: 'שמן זית', quantity: 2, unit_id: 'bottle',
+      category_id: 'sauces', completed: true, notes: '=1+1', created_at: now, updated_at: now, deleted: false }],
+    categories: [
+      { ...key, category_id: 'sauces', name: 'שמנים ורטבים', is_builtin: true, active: true },
+      { ...key, category_id: 'other', name: 'אחר', is_builtin: true, active: true },
+    ],
+  };
+  function createFromSnapshot(data) {
+    return page.evaluate(async model => {
+      const { googleRequest, shoppingSheets } = await import('./sheets.js');
+      const account = { id: 'A', email: 'A@example.test' };
+      const request = googleRequest({
+        token: 'A', controller: new AbortController(), expiresAt: Date.now() + 60000,
+      }, () => true);
+      const service = shoppingSheets(request, {}, account);
+      try {
+        const { snapshot } = await service.createFromSnapshot(model);
+        return { id: snapshot.file.id, listId: snapshot.metadata.get('list_id') };
+      } catch (error) {
+        return { error: error.code };
+      }
+    }, data);
+  }
+  const foreign = structuredClone(snapshot);
+  foreign.items[0].account_id = 'other-account';
+  assert.deepEqual(await createFromSnapshot(foreign), { error: 'input' });
+  assert.equal(writes().length, 0);
+
+  const result = await createFromSnapshot(snapshot);
+  assert.deepEqual(result, { id: 'created-0', listId });
+  const file = files.get(result.id);
+  assert.equal(file.file.writersCanShare, false);
+  assert.equal(file.file.appProperties.initialization_status, 'ready');
+  assert.equal(file.file.name, title + 'רשימת דמה');
+  assert.deepEqual(file.values.Items[1], [itemId, 'שמן זית', 2, 'bottle', 'sauces', true, '=1+1', now, now, false]);
+  assert.deepEqual(file.values.Categories[1], ['sauces', 'שמנים ורטבים', true, true]);
+  assert.equal(writes().find(call => call.endpoint.pathname.endsWith('/values:batchUpdate')).body.valueInputOption, 'RAW');
+  const count = writes().length;
+  assert.deepEqual(await createFromSnapshot(snapshot), result);
+  assert.equal(writes().length, count);
+});
+
 test('Drive creation, exact initialization, verification before ready and rediscovery after reload', async t => {
   const api = await setup(t);
   const { page, calls, click, status, writes } = api;
