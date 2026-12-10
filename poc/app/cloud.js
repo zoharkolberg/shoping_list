@@ -12,9 +12,9 @@ const scopes = [
   'https://www.googleapis.com/auth/userinfo.email',
   'openid',
 ];
-const clientPattern = /^([0-9]+)-[a-z0-9_-]+\.apps\.googleusercontent\.com$/i;
 const defaultClient = '946282263029-8405d24ocaod03u98oag7cekioab0qkc.apps.googleusercontent.com';
-const configurationKey = 'shoping-list-poc.cloud-configuration';
+// Public browser key restricted to Picker and the approved web origins.
+const pickerConfig = pickerConfiguration('946282263029', 'AIzaSyBAJ5ybWzsT5uUcqNA83ml8ybcCk5NcMX0');
 const accountKey = 'shoping-list-poc.cloud-account';
 const identityUrl = 'https://openidconnect.googleapis.com/v1/userinfo';
 
@@ -59,18 +59,6 @@ function persist(key, value) {
   }
 }
 
-function readConfiguration() {
-  try {
-    const config = JSON.parse(stored(configurationKey));
-    if (clientPattern.test(config?.clientId)) return config;
-  } catch {
-    // A damaged configuration can be replaced from the connection dialog.
-  }
-  const previous = stored('shoping-list-poc.oauth-client-id');
-  const clientId = clientPattern.test(previous) ? previous : defaultClient;
-  return { clientId, projectNumber: clientId.match(clientPattern)[1], apiKey: '' };
-}
-
 const knownNotWritten = error => ['notSent', 'rejected'].includes(error.writeOutcome);
 const inFlight = new Map();
 async function exclusive(listId, work) {
@@ -83,7 +71,6 @@ async function exclusive(listId, work) {
 }
 
 export function createCloudController({ db, onChange = () => {}, onStatus = () => {} }) {
-  let config = readConfiguration();
   let cachedId = stored(accountKey);
   let session;
   let attempt;
@@ -110,19 +97,6 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
     cachedId = null;
     persist(accountKey, null);
     activeListId = undefined;
-  }
-
-  function configure(values) {
-    const clientId = values.clientId.trim();
-    const client = clientId.match(clientPattern);
-    if (!client) throw new SheetsError('oauthConfig');
-    const projectNumber = values.projectNumber.trim() || client[1];
-    const apiKey = values.apiKey.trim();
-    if (projectNumber !== client[1]) throw new SheetsError('pickerConfig');
-    if (apiKey) pickerConfiguration(projectNumber, apiKey);
-    if (clientId !== config.clientId) disconnect();
-    config = { clientId, projectNumber, apiKey };
-    persist(configurationKey, JSON.stringify(config));
   }
 
   function expire(current) {
@@ -160,7 +134,7 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
       current.controller.signal.addEventListener('abort', abort, { once: true });
       try {
         globalThis.google.accounts.oauth2.initTokenClient({
-          client_id: config.clientId,
+          client_id: defaultClient,
           scope: scopes.join(' '),
           include_granted_scopes: false,
           callback: value => finish(resolve, value),
@@ -265,11 +239,26 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
     });
   }
 
-  async function openShared() {
+  async function openShared(invitedId) {
     const current = needSession();
-    const id = await pickSpreadsheet(current, pickerConfiguration(config.projectNumber, config.apiKey));
-    if (!id) return null;
-    const remote = await current.sheets.load(id, undefined, false);
+    let remote;
+    if (invitedId) {
+      try {
+        remote = await current.sheets.load(invitedId, undefined, false);
+      } catch (error) {
+        if (![403, 404].includes(error.status)) throw error;
+      }
+    }
+    if (!remote) {
+      const id = await pickSpreadsheet(current, pickerConfig, invitedId);
+      if (!id) return null;
+      try {
+        remote = await current.sheets.load(id, undefined, false);
+      } catch (error) {
+        if ([403, 404].includes(error.status) && invitedId) throw new SheetsError('inviteAccess');
+        throw error;
+      }
+    }
     const accountId = currentAccount(current);
     const snapshot = cloudListSnapshot(remote, accountId);
     return exclusive(snapshot.list.list_id, async () => {
@@ -381,7 +370,7 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
   });
 
   return {
-    account, binding, configure, configuration: () => ({ ...config }), connect, disconnect,
+    account, binding, connect, disconnect,
     openShared, saveList, scheduleSync, setActiveList, shareList, syncList,
     prepareConnection: () => loadIdentityLibrary(),
   };

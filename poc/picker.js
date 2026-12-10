@@ -43,7 +43,7 @@ export function pickerConfiguration(project, key) {
   return { project, key };
 }
 
-export function pickSpreadsheet(session, config) {
+export function pickSpreadsheet(session, config, invitedId) {
   const signal = session.controller.signal;
   return new Promise((resolve, reject) => {
     let dialog;
@@ -80,6 +80,7 @@ export function pickSpreadsheet(session, config) {
       const view = new api.DocsView(api.ViewId.SPREADSHEETS)
         .setMimeTypes("application/vnd.google-apps.spreadsheet")
         .setMode(api.DocsViewMode.LIST);
+      if (invitedId) view.setFileIds(invitedId);
       dialog = new api.PickerBuilder().addView(view)
         .setOAuthToken(session.token)
         .setAppId(config.project)
@@ -92,6 +93,8 @@ export function pickSpreadsheet(session, config) {
             const id = data.docs?.length === 1 && data.docs[0]?.id;
             if (typeof id !== "string" || !/^[a-zA-Z0-9_-]+$/.test(id)) {
               settle(new SheetsError("pickerFailure"));
+            } else if (invitedId && id !== invitedId) {
+              settle(new SheetsError("inviteAccess"));
             } else settle(undefined, id);
           } else if (data?.action !== api.Action.LOADED) {
             settle(new SheetsError("pickerFailure"));

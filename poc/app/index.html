@@ -91,24 +91,16 @@
     <p>החיבור מזהה את החשבון ומאפשר גישה ב־Google Drive לגיליונות ששמרתם או בחרתם באפליקציה. בעת שמירה נשלחים פרטי הרשימה לגיליון בחשבון המחובר.</p>
     <p id="cloud-status" role="status" hidden></p>
     <p id="cloud-error" role="alert" hidden></p>
-    <details id="cloud-configuration">
-      <summary>הגדרות חיבור</summary>
-      <form id="cloud-config" class="cloud-form">
-        <label for="cloud-client-id">Google OAuth Client ID</label>
-        <input id="cloud-client-id" name="clientId" dir="ltr" autocomplete="off" required>
-        <label for="cloud-project-number">מספר פרויקט Google Cloud</label>
-        <input id="cloud-project-number" name="projectNumber" dir="ltr" inputmode="numeric" autocomplete="off">
-        <label for="cloud-api-key">מפתח API מוגבל ל־Google Picker</label>
-        <input id="cloud-api-key" name="apiKey" dir="ltr" autocomplete="off">
-        <button type="submit">שמירת הגדרות</button>
-      </form>
-    </details>
     <div class="cloud-actions">
       <button id="cloud-connect" type="button">התחברות ל־Google</button>
       <button id="cloud-disconnect" type="button" hidden>ניתוק החשבון</button>
       <button id="cloud-open" type="button" hidden>פתיחת רשימה משותפת</button>
       <button id="cloud-save" type="button" hidden>שמירה ב־Google Drive</button>
       <button id="cloud-sync" type="button" hidden>סנכרון עכשיו</button>
+    </div>
+    <div id="cloud-link" hidden>
+      <button id="cloud-share-link" type="button">שיתוף קישור לאפליקציה</button>
+      <p>הקישור פותח את הרשימה למי שקיבל גישה לפי אימייל.</p>
     </div>
     <form id="cloud-share-form" class="cloud-form cloud-share" hidden>
       <h3>שיתוף לפי אימייל</h3>

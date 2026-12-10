@@ -158,6 +158,7 @@ function syntheticCloud() {
           DocsView: class {
             setMimeTypes() { return this; }
             setMode() { return this; }
+            setFileIds(id) { window.pickerTarget = id; return this; }
           },
           PickerBuilder: class {
             addView() { return this; }
@@ -179,7 +180,7 @@ function syntheticCloud() {
     t.after(() => assert.deepEqual(errors, []));
     await page.goto(app);
     await page.locator('#create').waitFor();
-    async function connect() {
+    async function connect({ staysOpen = true } = {}) {
       await page.locator('#cloud-connect').click();
       await page.waitForFunction(() => typeof window.deliverToken === 'function');
       await page.evaluate(([access_token, scope]) => {
@@ -187,7 +188,7 @@ function syntheticCloud() {
         delete window.deliverToken;
         callback({ access_token, scope, expires_in: 3600 });
       }, [account, scope]);
-      await expect(page.locator('#cloud-dialog')).toContainText(account + '@example.test');
+      if (staysOpen) await expect(page.locator('#cloud-dialog')).toContainText(account + '@example.test');
     }
     async function pick(id) {
       await page.waitForFunction(() => typeof window.deliverPicker === 'function');
@@ -197,16 +198,6 @@ function syntheticCloud() {
     return { context, page, connect, pick };
   }
   return { files, calls, hooks, profile };
-}
-
-async function configure(page) {
-  const configuration = page.locator('#cloud-configuration');
-  const expanded = await configuration.evaluate(details => details.open);
-  if (!expanded) await configuration.locator('summary').click();
-  await page.locator('#cloud-client-id').fill('12345-synthetic.apps.googleusercontent.com');
-  await page.locator('#cloud-project-number').fill('12345');
-  await page.locator('#cloud-api-key').fill('AIza' + 'a'.repeat(35));
-  await page.locator('#cloud-config button[type=submit]').click();
 }
 
 async function createList(page) {
@@ -252,7 +243,6 @@ test('a lost Drive create response blocks a blank spreadsheet after reload', asy
   const { page, connect } = await cloud.profile(t, 'A');
   await createList(page);
   await manageCloud(page);
-  await configure(page);
   await connect();
 
   cloud.hooks.abortAfterCreate = true;
@@ -278,7 +268,6 @@ test('a lost response after the first Sheets write recovers the same file after 
   const { page, connect } = await cloud.profile(t, 'A');
   await createList(page);
   await manageCloud(page);
-  await configure(page);
   await connect();
 
   cloud.hooks.abortAfterValues = true;
@@ -302,7 +291,6 @@ test('two isolated Google profiles share and edit one Drive list with synthetic 
   const owner = await cloud.profile(t, 'A');
   await createList(owner.page);
   await manageCloud(owner.page);
-  await configure(owner.page);
   await owner.connect();
   await owner.page.locator('#cloud-save').click();
   await expect(owner.page.locator('#cloud-share-form')).toBeVisible();
@@ -311,16 +299,23 @@ test('two isolated Google profiles share and edit one Drive list with synthetic 
   assert.equal(created.values.Items[1][1], itemName);
   assert.equal(created.meta.appProperties.list_id, created.values.Metadata.find(row => row[0] === 'list_id')[1]);
   await share(owner.page, 'reader');
+  await owner.page.evaluate(() => {
+    navigator.share = async ({ url }) => { window.sharedAppUrl = url; };
+  });
+  await owner.page.locator('#cloud-share-link').click();
+  const invite = await owner.page.evaluate(() => window.sharedAppUrl);
+  assert.equal(invite, app + '#invite=' + created.id);
   await closeCloud(owner.page);
   await changeQuantity(owner.page, 2);
   await expect.poll(() => created.values.Items[1][2]).toBe(2);
 
   const invited = await cloud.profile(t, 'B');
-  await invited.page.locator('#cloud-settings').click();
-  await configure(invited.page);
-  await invited.connect();
-  await invited.page.locator('#cloud-open').click();
+  await invited.page.goto(invite);
+  await expect(invited.page.getByRole('dialog', { name: 'פתיחת רשימה משותפת' })).toBeVisible();
+  await expect(invited.page.locator('#cloud-config')).toHaveCount(0);
+  await invited.connect({ staysOpen: false });
   await invited.pick(created.id);
+  assert.equal(await invited.page.evaluate(() => window.pickerTarget), created.id);
   await expect(invited.page.getByRole('heading', { name: listName, exact: true })).toBeVisible();
   await expect(invited.page.locator('#active')).toContainText('2 יח׳');
   await expect(invited.page.locator('#add-name')).toBeHidden();

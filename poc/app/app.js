@@ -14,7 +14,6 @@ const duplicateDialog = byId('duplicate');
 const purchased = byId('purchased');
 const manageDialog = byId('manage');
 const cloudDialog = byId('cloud-dialog');
-const cloudConfig = byId('cloud-config');
 const cloudShare = byId('cloud-share-form');
 const trashDialog = byId('confirm-trash');
 const deleteListDialog = byId('confirm-delete-list');
@@ -23,6 +22,7 @@ let db;
 let cloud;
 let cloudList;
 let cloudBusy = false;
+const invitedFile = () => /^#invite=([A-Za-z0-9_-]{1,200})$/.exec(location.hash)?.[1];
 let activeCloudKey;
 const accountId = () => cloud?.account()?.sub;
 let current;
@@ -273,7 +273,10 @@ function refreshFromEvent() {
 
 const channel = 'BroadcastChannel' in window ? new BroadcastChannel('shopping-list-local-fixture') : null;
 channel?.addEventListener('message', refreshFromEvent);
-window.addEventListener('hashchange', refreshFromEvent);
+window.addEventListener('hashchange', () => {
+  refreshFromEvent();
+  if (cloud && invitedFile() && !cloudDialog.open) openCloud();
+});
 
 async function commit(write, errorId = 'error') {
   showError(errorId);
@@ -531,8 +534,7 @@ function setActiveCloudList(listId) {
 const cloudErrors = {
   expired: 'יש להתחבר מחדש ל־Google כדי להמשיך.',
   network: 'החיבור ל־Google אינו זמין כרגע. אפשר לנסות שוב לאחר חידוש החיבור.',
-  oauthConfig: 'יש להזין מזהה לקוח OAuth תקין.',
-  pickerConfig: 'יש להזין בהגדרות את מספר הפרויקט ומפתח Google Picker המוגבל.',
+  inviteAccess: 'לא ניתן לפתוח את הרשימה מהקישור. ודאו שבעל הרשימה שיתף אותה עם חשבון Google הנוכחי.',
   pickerLoad: 'חלון הבחירה של Google לא נטען. אפשר לנסות שוב.',
   gisLoad: 'מסך הכניסה של Google לא נטען. אפשר לנסות שוב.',
   popupClosed: 'חלון ההתחברות נסגר לפני סיום הפעולה.',
@@ -573,6 +575,7 @@ function renderCloudDialog() {
   byId('cloud-connect').textContent = connected ? 'חיבור מחדש או החלפת חשבון' : 'התחברות ל־Google';
   byId('cloud-disconnect').hidden = !account;
   byId('cloud-open').hidden = !connected || Boolean(cloudList);
+  byId('cloud-link').hidden = !bound;
   byId('cloud-save').hidden = !connected || !cloudList || bound;
   byId('cloud-sync').hidden = !connected || !bound;
   cloudShare.hidden = !connected || !bound || !cloudList.owned_by_me || cloudList.can_share === false;
@@ -583,14 +586,9 @@ function renderCloudDialog() {
 function openCloud(list = null) {
   if (cloudBusy) return;
   cloudList = list;
-  byId('cloud-title').textContent = list ? `Google Drive · ${list.name}` : 'Google Drive';
+  byId('cloud-title').textContent = list ? `Google Drive · ${list.name}` : invitedFile() ? 'פתיחת רשימה משותפת' : 'Google Drive';
   showError('cloud-error');
   cloudStatus(list?.spreadsheet_id ? 'הרשימה שמורה ב־Google Drive.' : '');
-  const config = cloud.configuration() || {};
-  for (const field of ['clientId', 'projectNumber', 'apiKey']) {
-    cloudConfig.elements.namedItem(field).value = config[field] || '';
-  }
-  byId('cloud-configuration').open = !config.clientId;
   cloudShare.reset();
   renderCloudDialog();
   cloudDialog.showModal();
@@ -635,20 +633,11 @@ byId('manage-cloud').addEventListener('click', () => {
 cloudDialog.addEventListener('cancel', (event) => {
   if (cloudBusy) event.preventDefault();
 });
-cloudConfig.addEventListener('submit', (event) => {
-  event.preventDefault();
-  const config = Object.fromEntries(new FormData(cloudConfig));
-  void cloudAction(async () => {
-    await cloud.configure(config);
-    await refreshCloudSelection();
-    byId('cloud-configuration').open = false;
-    return 'הגדרות החיבור נשמרו.';
-  });
-});
 byId('cloud-connect').addEventListener('click', () => void cloudAction(async () => {
   await cloud.connect();
   activeCloudKey = undefined;
   await refreshCloudSelection();
+  if (invitedFile()) return openCloudList(invitedFile());
   return 'החיבור ל־Google הושלם.';
 }));
 byId('cloud-disconnect').addEventListener('click', () => void cloudAction(async () => {
@@ -666,16 +655,31 @@ byId('cloud-sync').addEventListener('click', () => void cloudAction(async () => 
   await refreshCloudSelection();
   return 'בדיקת הסנכרון הסתיימה.';
 }));
-byId('cloud-open').addEventListener('click', () => void cloudAction(async () => {
+async function openCloudList(fileId) {
   cloudDialog.close();
   let result;
   try {
-    result = await cloud.openShared();
+    result = await cloud.openShared(fileId);
   } finally {
     if (!result) cloudDialog.showModal();
   }
-  if (!result) return '';
-  await navigate(result.list_id);
+  if (result) await navigate(result.list_id);
+}
+
+byId('cloud-open').addEventListener('click', () => void cloudAction(() => openCloudList(invitedFile())));
+byId('cloud-share-link').addEventListener('click', () => void cloudAction(async () => {
+  const url = new URL('./', location.href);
+  url.hash = 'invite=' + cloudList.spreadsheet_id;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: cloudList.name, url: url.href });
+      return '';
+    } catch (error) {
+      if (error.name === 'AbortError') return '';
+    }
+  }
+  await navigator.clipboard.writeText(url.href);
+  return 'הקישור לאפליקציה הועתק.';
 }));
 cloudShare.addEventListener('submit', (event) => {
   event.preventDefault();
@@ -705,6 +709,7 @@ async function start() {
     });
     await refresh();
     byId('notice').textContent = 'הנתונים נשמרים במכשיר הזה';
+    if (invitedFile() && !cloudDialog.open) openCloud();
   } catch {
     byId('notice').textContent = '';
     showError('error', new Error('לא ניתן לפתוח את האחסון המקומי. אפשר לנסות שוב.'));
