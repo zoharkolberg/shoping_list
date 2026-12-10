@@ -4,6 +4,8 @@
 
 ## גרסת הפיילוט שפורסמה
 
+צילום מסך Branding הראה ששדות דף הבית ומדיניות הפרטיות ריקים. [PR #21](https://github.com/zoharkolberg/shoping_list/pull/21) פרסם [עמוד מדיניות פרטיות](https://zoharkolberg.github.io/shoping_list/privacy.html) וקישור אליו מדף האפליקציה. שני תרחישי Chromium עברו וקבצי הדף והקישור אומתו ב־Pages. מילוי Branding והעברה ל־In production עדיין פתוחים ב־Google Cloud.
+
 צילום מסך מ־Google Auth Platform אישר Audience מסוג External, פרסום במצב Testing וכפתור Publish app מושבת. לפי ההודעה של Google יש להשלים תחילה את הגדרת Branding. הפרטים החסרים במסך Branding טרם אומתו.
 
 צילום מסך מהאייפון אישר חסימת `403: access_denied` בכניסה מחשבון מחוץ לרשימת הבודקים. Google ציינה במפורש שלקוח OAuth נמצא במצב בדיקה. כדי לבדוק את פתיחת ההתחברות לקהל חיצוני יש להעביר את הפרויקט ל־In production במסך Audience ולנסות שוב עם חשבון שאינו ברשימת הבודקים.
@@ -143,3 +145,5 @@
 - **10 בדצמבר 2026** — צילום מסך מהאייפון אישר חסימת `403: access_denied` בכניסה מחשבון מחוץ לרשימת הבודקים. Google ציינה במפורש שלקוח OAuth נמצא במצב בדיקה. כדי לבדוק את פתיחת ההתחברות לקהל חיצוני יש להעביר את הפרויקט ל־In production במסך Audience ולנסות שוב עם חשבון שאינו ברשימת הבודקים.
 
 - **10 בדצמבר 2026** — צילום מסך מ־Google Auth Platform אישר Audience מסוג External, פרסום במצב Testing וכפתור Publish app מושבת. לפי ההודעה של Google יש להשלים תחילה את הגדרת Branding. הפרטים החסרים במסך Branding טרם אומתו.
+
+- **10 בדצמבר 2026** — צילום מסך Branding הראה ששדות דף הבית ומדיניות הפרטיות ריקים. [PR #21](https://github.com/zoharkolberg/shoping_list/pull/21) פרסם [עמוד מדיניות פרטיות](https://zoharkolberg.github.io/shoping_list/privacy.html) וקישור אליו מדף האפליקציה. שני תרחישי Chromium עברו וקבצי הדף והקישור אומתו ב־Pages. מילוי Branding והעברה ל־In production עדיין פתוחים ב־Google Cloud.
