@@ -1,6 +1,6 @@
 // Change the version on every shell change. The old worker keeps its own complete shell.
 const prefix = 'shopping-list-local-shell:' + self.registration.scope + ':';
-const version = prefix + '11';
+const version = prefix + '12';
 const assets = [
   'index.html', 'style.css', 'app.js', 'db.js', 'catalog.js', 'product-picker.js', 'products.json',
   'cloud.js', 'cloud-sync.js', '../sheets.js', '../sharing.js', '../picker.js',
