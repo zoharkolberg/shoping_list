@@ -289,6 +289,11 @@ test('a lost response after the first Sheets write recovers the same file after 
 test('two isolated Google profiles share and edit one Drive list with synthetic permissions', async t => {
   const cloud = syntheticCloud();
   const owner = await cloud.profile(t, 'A');
+  await owner.page.evaluate(() => {
+    navigator.share = async ({ url }) => { window.sharedAppUrl = url; };
+  });
+  await owner.page.locator('#share-app').click();
+  assert.equal(await owner.page.evaluate(() => window.sharedAppUrl), app);
   await createList(owner.page);
   await manageCloud(owner.page);
   await owner.connect();

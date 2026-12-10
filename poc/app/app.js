@@ -667,12 +667,12 @@ async function openCloudList(fileId) {
 }
 
 byId('cloud-open').addEventListener('click', () => void cloudAction(() => openCloudList(invitedFile())));
-byId('cloud-share-link').addEventListener('click', () => void cloudAction(async () => {
+async function shareAppLink(title, spreadsheetId) {
   const url = new URL('./', location.href);
-  url.hash = 'invite=' + cloudList.spreadsheet_id;
+  if (spreadsheetId) url.hash = 'invite=' + spreadsheetId;
   if (navigator.share) {
     try {
-      await navigator.share({ title: cloudList.name, url: url.href });
+      await navigator.share({ title, url: url.href });
       return '';
     } catch (error) {
       if (error.name === 'AbortError') return '';
@@ -680,7 +680,19 @@ byId('cloud-share-link').addEventListener('click', () => void cloudAction(async 
   }
   await navigator.clipboard.writeText(url.href);
   return 'הקישור לאפליקציה הועתק.';
-}));
+}
+
+byId('share-app').addEventListener('click', async () => {
+  const status = byId('share-app-status');
+  status.textContent = '';
+  try {
+    status.textContent = await shareAppLink('רשימת קניות');
+  } catch {
+    showError('error', new Error('לא ניתן לשתף את הקישור. אפשר להעתיק את כתובת האפליקציה משורת הכתובת.'));
+  }
+});
+byId('cloud-share-link').addEventListener('click', () => void cloudAction(() =>
+  shareAppLink(cloudList.name, cloudList.spreadsheet_id)));
 cloudShare.addEventListener('submit', (event) => {
   event.preventDefault();
   const { recipient, role } = Object.fromEntries(new FormData(cloudShare));
