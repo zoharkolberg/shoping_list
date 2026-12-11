@@ -1,8 +1,10 @@
 # העברת מקל — רשימת קניות
 
-עודכן ב־10 בדצמבר 2026. **גרסת הפיילוט לשמירה ושיתוף ב־Drive זמינה לבדיקת הבעלים באייפון ובאנדרואיד.**
+עודכן ב־11 בדצמבר 2026. **גרסת הפיילוט לשמירה ושיתוף ב־Drive זמינה לבדיקת הבעלים באייפון ובאנדרואיד.**
 
 ## גרסת הפיילוט שפורסמה
+
+התראת GitHub על מפתח Google Picker חשוף טופלה בקוד ב־[PR #22](https://github.com/zoharkolberg/shoping_list/pull/22): המפתח הוסר, מעטפת 15 הוכנה, ופתיחת גיליון שדורש אישור ראשון ב־Picker הושהתה. קישורים לגיליונות שכבר אושרו נשארו נתמכים. 74 בדיקות מקומיות עברו. ביטול המפתח ב־Google Cloud עדיין נדרש. המסוף לא היה נגיש בדפדפן ההרצה. התראת GitHub נשארת פתוחה עד לביטול. [פריסה](https://github.com/zoharkolberg/shoping_list/actions/runs/48738400166).
 
 צילום מסך Branding הראה ששדות דף הבית ומדיניות הפרטיות ריקים. [PR #21](https://github.com/zoharkolberg/shoping_list/pull/21) פרסם [עמוד מדיניות פרטיות](https://zoharkolberg.github.io/shoping_list/privacy.html) וקישור אליו מדף האפליקציה. שני תרחישי Chromium עברו וקבצי הדף והקישור אומתו ב־Pages. מילוי Branding והעברה ל־In production עדיין פתוחים ב־Google Cloud.
 
@@ -147,3 +149,5 @@
 - **10 בדצמבר 2026** — צילום מסך מ־Google Auth Platform אישר Audience מסוג External, פרסום במצב Testing וכפתור Publish app מושבת. לפי ההודעה של Google יש להשלים תחילה את הגדרת Branding. הפרטים החסרים במסך Branding טרם אומתו.
 
 - **10 בדצמבר 2026** — צילום מסך Branding הראה ששדות דף הבית ומדיניות הפרטיות ריקים. [PR #21](https://github.com/zoharkolberg/shoping_list/pull/21) פרסם [עמוד מדיניות פרטיות](https://zoharkolberg.github.io/shoping_list/privacy.html) וקישור אליו מדף האפליקציה. שני תרחישי Chromium עברו וקבצי הדף והקישור אומתו ב־Pages. מילוי Branding והעברה ל־In production עדיין פתוחים ב־Google Cloud.
+
+- **11 בדצמבר 2026** — התראת GitHub על מפתח Google Picker חשוף טופלה בקוד ב־[PR #22](https://github.com/zoharkolberg/shoping_list/pull/22): המפתח הוסר, מעטפת 15 הוכנה, ופתיחת גיליון שדורש אישור ראשון ב־Picker הושהתה. קישורים לגיליונות שכבר אושרו נשארו נתמכים. 74 בדיקות מקומיות עברו. ביטול המפתח ב־Google Cloud עדיין נדרש. המסוף לא היה נגיש בדפדפן ההרצה. התראת GitHub נשארת פתוחה עד לביטול. [פריסה](https://github.com/zoharkolberg/shoping_list/actions/runs/48738400166).
