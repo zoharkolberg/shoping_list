@@ -279,6 +279,26 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
     });
   }
 
+  async function discoverShared() {
+    const current = needSession();
+    const snapshots = await current.sheets.discoverShared();
+    let imported = 0;
+    for (const remote of snapshots) {
+      const snapshot = cloudListSnapshot(remote, currentAccount(current));
+      const listId = snapshot.list.list_id;
+      await exclusive(listId, async () => {
+        const accountId = currentAccount(current);
+        const existing = await cloudSnapshot(db, listId, accountId);
+        if (existing?.list.cloud_blocked) return;
+        if (existing?.list.spreadsheet_id !== snapshot.list.spreadsheet_id) {
+          await importCloudList(db, currentAccount(current), snapshot);
+        }
+        imported++;
+      });
+    }
+    return imported;
+  }
+
   async function syncList(listId) {
     const current = needSession();
     return exclusive(listId, async () => {
@@ -382,7 +402,7 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
 
   return {
     account, binding, connect, disconnect,
-    openShared, saveList, scheduleSync, setActiveList, shareList, syncList,
+    discoverShared, openShared, saveList, scheduleSync, setActiveList, shareList, syncList,
     prepareConnection: () => loadIdentityLibrary(),
   };
 }
