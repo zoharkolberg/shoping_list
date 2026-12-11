@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#164c3e">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client https://apis.google.com; style-src 'self' https://accounts.google.com/gsi/style; style-src-elem 'self' https://accounts.google.com/gsi/style 'unsafe-inline'; style-src-attr 'none'; connect-src 'self' https://accounts.google.com/gsi/ https://openidconnect.googleapis.com https://www.googleapis.com https://sheets.googleapis.com; frame-src https://accounts.google.com/gsi/ https://docs.google.com https://drive.google.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client https://apis.google.com; style-src 'self' https://accounts.google.com/gsi/style; style-src-elem 'self' https://accounts.google.com/gsi/style 'unsafe-inline'; style-src-attr 'none'; connect-src 'self' https://accounts.google.com/gsi/ https://openidconnect.googleapis.com https://www.googleapis.com https://sheets.googleapis.com https://people.googleapis.com; frame-src https://accounts.google.com/gsi/ https://docs.google.com https://drive.google.com; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>רשימת קניות</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icon-192.png">
@@ -119,6 +119,9 @@
           pattern="[A-Za-z0-9.]+" aria-describedby="gmail-domain" required>
         <span id="gmail-domain">@gmail.com</span>
       </div>
+      <button id="connect-contacts" type="button">הצעות מאנשי הקשר של Google</button>
+      <p id="contacts-status" role="status" hidden></p>
+      <ul id="contact-suggestions" aria-label="הצעות מאנשי הקשר" hidden></ul>
       <label for="cloud-role">הרשאה</label>
       <select id="cloud-role" name="role">
         <option value="reader">צופה</option>

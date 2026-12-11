@@ -141,11 +141,20 @@ function syntheticCloud() {
     const pickerAccess = new Set();
     await context.route('https://accounts.google.com/gsi/client', route => route.fulfill({
       contentType: 'text/javascript',
-      body: 'window.google = {accounts:{oauth2:{initTokenClient(config) {return {requestAccessToken() {window.deliverToken = config.callback;}};}}}};',
+      body: 'window.google = {accounts:{oauth2:{initTokenClient(config) {return {requestAccessToken() {window.deliverToken = config.callback;window.requestedScope = config.scope;}};}}}};',
     }));
     await context.route('https://openidconnect.googleapis.com/v1/userinfo', route => {
       const person = route.request().headers().authorization.replace(/^Bearer /, '');
       return route.fulfill({ json: { sub: person, email: person.toLowerCase() + '@gmail.com' } });
+    });
+    const contactsQueries = [];
+    await context.route('https://people.googleapis.com/v1/people:searchContacts?*', route => {
+      const query = new URL(route.request().url()).searchParams.get('query');
+      contactsQueries.push(query);
+      return route.fulfill({ json: query ? {
+        results: [{ person: { names: [{ displayName: 'חבר לדוגמה' }],
+          emailAddresses: [{ value: 'b@gmail.com' }, { value: 'b@example.test' }] } }],
+      } : {} });
     });
     let configured = false;
     await context.route(app + 'picker-config.json', route => configured
@@ -198,7 +207,7 @@ function syntheticCloud() {
       pickerAccess.add(id);
       await page.evaluate(id => window.deliverPicker({ action: 'picked', docs: [{ id }] }), id);
     }
-    return { context, page, connect, pick, authorizeFile: id => pickerAccess.add(id), configurePicker: () => { configured = true; } };
+    return { context, page, connect, pick, contactsQueries, authorizeFile: id => pickerAccess.add(id), configurePicker: () => { configured = true; } };
   }
   return { files, calls, hooks, profile };
 }
@@ -308,7 +317,29 @@ test('two isolated Google profiles share and edit one Drive list with synthetic 
   assert.equal(created.meta.writersCanShare, false);
   assert.equal(created.values.Items[1][1], itemName);
   assert.equal(created.meta.appProperties.list_id, created.values.Metadata.find(row => row[0] === 'list_id')[1]);
-  await share(owner.page, 'reader');
+  assert.ok(!(await owner.page.evaluate(() => window.requestedScope)).includes('contacts'));
+  await owner.page.locator('#cloud-share').click();
+  const contactsScope = 'openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/contacts.readonly';
+  async function approveContacts(sub) {
+    await owner.page.locator('#connect-contacts').click();
+    await owner.page.waitForFunction(() => typeof window.deliverToken === 'function');
+    await owner.page.evaluate(([access_token, scope]) => {
+      const callback = window.deliverToken;
+      delete window.deliverToken;
+      callback({ access_token, scope, expires_in: 3600 });
+    }, [sub, contactsScope]);
+  }
+  await approveContacts('B');
+  await expect(owner.page.locator('#contacts-status')).toContainText('אותו חשבון');
+  assert.deepEqual(owner.contactsQueries, []);
+  await approveContacts('A');
+  await expect(owner.page.locator('#contacts-status')).toContainText('לפחות שתי אותיות');
+  await owner.page.locator('#cloud-recipient').fill('חבר לדוגמה');
+  await owner.page.getByRole('button', { name: 'חבר לדוגמה · b@gmail.com' }).click();
+  await expect(owner.page.locator('#cloud-recipient')).toHaveValue('b');
+  assert.deepEqual(owner.contactsQueries, ['', 'חבר לדוגמה']);
+  await owner.page.locator('#cloud-share-form button[type=submit]').click();
+  await expect(owner.page.locator('#cloud-status')).toHaveText('הרשימה שותפה.');
   await owner.page.evaluate(() => {
     navigator.share = async ({ url }) => { window.sharedAppUrl = url; };
   });

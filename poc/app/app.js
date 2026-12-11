@@ -538,6 +538,8 @@ const cloudErrors = {
   network: 'החיבור ל־Google אינו זמין כרגע. אפשר לנסות שוב לאחר חידוש החיבור.',
   pickerConfig: 'Google Picker טרם הוגדר בפריסה. בפעם הראשונה דרוש אישור של הגיליון לפני שהרשימה תופיע באפליקציה.',
   pickerLoad: 'חלון הבחירה של Google לא נטען. אפשר לנסות שוב.',
+  wrongContactsAccount: 'יש לבחור את אותו חשבון Google שמחובר לאפליקציה.',
+  contactsExpired: 'החיבור לאנשי הקשר פג. אפשר לחבר אותו שוב.',
   inviteAccess: 'לא ניתן לפתוח את הרשימה מהקישור. ודאו שבעל הרשימה שיתף אותה עם חשבון Google הנוכחי.',
   gisLoad: 'מסך הכניסה של Google לא נטען. אפשר לנסות שוב.',
   popupClosed: 'חלון ההתחברות נסגר לפני סיום הפעולה.',
@@ -724,20 +726,97 @@ byId('cloud-share').addEventListener('click', () => {
   showError('share-error');
   cloudDialog.close();
   shareDialog.showModal();
+  resetContactSuggestions();
 });
-shareDialog.addEventListener('close', returnToCloudDialog);
+shareDialog.addEventListener('close', () => {
+  resetContactSuggestions();
+  returnToCloudDialog();
+});
 shareDialog.addEventListener('cancel', event => {
   if (cloudBusy) event.preventDefault();
 });
 const recipientInput = byId('cloud-recipient');
+const contactsButton = byId('connect-contacts');
+const contactsStatus = byId('contacts-status');
+const contactSuggestions = byId('contact-suggestions');
+let contactTimer;
+let contactRevision = 0;
+
+function setContactsStatus(message = '') {
+  contactsStatus.textContent = message;
+  contactsStatus.hidden = !message;
+}
+
+function resetContactSuggestions() {
+  clearTimeout(contactTimer);
+  contactRevision++;
+  contactSuggestions.replaceChildren();
+  contactSuggestions.hidden = true;
+  contactsButton.hidden = cloud.contactsEnabled();
+  setContactsStatus();
+}
+
+function suggestContacts() {
+  resetContactSuggestions();
+  const query = recipientInput.value.trim();
+  if (query.length < 2 || !cloud.contactsEnabled()) return;
+  const revision = contactRevision;
+  contactTimer = setTimeout(async () => {
+    try {
+      const results = await cloud.searchContacts(query);
+      if (revision !== contactRevision || !shareDialog.open) return;
+      for (const { username, name } of results) {
+        const entry = document.createElement('li');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = name ? `${name} · ${username}@gmail.com` : `${username}@gmail.com`;
+        button.addEventListener('click', () => {
+          recipientInput.value = username;
+          resetContactSuggestions();
+          recipientInput.focus();
+        });
+        entry.append(button);
+        contactSuggestions.append(entry);
+      }
+      contactSuggestions.hidden = !results.length;
+      if (!results.length) setContactsStatus('לא נמצאו אנשי קשר עם כתובת Gmail תואמת.');
+    } catch (error) {
+      if (revision !== contactRevision || !shareDialog.open) return;
+      contactsButton.hidden = false;
+      setContactsStatus(error.code === 'expired' ? cloudError(error).message
+        : 'החיפוש באנשי הקשר אינו זמין. אפשר להזין את שם המשתמש ידנית.');
+    }
+  }, 250);
+}
+
+contactsButton.addEventListener('click', async () => {
+  const revision = contactRevision;
+  contactsButton.disabled = true;
+  setContactsStatus('מתחברים לאנשי הקשר לקריאה בלבד…');
+  try {
+    await cloud.enableContacts();
+    if (!shareDialog.open) return;
+    suggestContacts();
+    if (!recipientInput.value) setContactsStatus('הקלידו לפחות שתי אותיות כדי לחפש איש קשר.');
+  } catch (error) {
+    if (revision === contactRevision && shareDialog.open) {
+      setContactsStatus(cloudError(error).message + ' אפשר להמשיך בהקלדה ידנית.');
+    }
+  } finally {
+    contactsButton.disabled = false;
+  }
+});
+
 recipientInput.addEventListener('input', () => {
-  recipientInput.value = recipientInput.value.trim().replace(/@gmail\.com$/i, '');
+  recipientInput.value = recipientInput.value.replace(/@gmail\.com$/i, '');
+  suggestContacts();
 });
 lock(cloudShare, async ({ recipient, role }) => {
   cloudBusy = true;
+  resetContactSuggestions();
   showError('share-error');
   try {
-    await cloud.shareList(cloudList.list_id, recipient.toLowerCase() + '@gmail.com', role);
+    await cloud.shareList(cloudList.list_id, recipient.trim().toLowerCase() + '@gmail.com', role);
     cloudStatus('הרשימה שותפה.');
     shareDialog.close();
   } catch (error) {

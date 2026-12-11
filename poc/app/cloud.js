@@ -15,6 +15,9 @@ const scopes = [
 const defaultClient = '946282263029-8405d24ocaod03u98oag7cekioab0qkc.apps.googleusercontent.com';
 const accountKey = 'shoping-list-poc.cloud-account';
 const identityUrl = 'https://openidconnect.googleapis.com/v1/userinfo';
+const contactsScope = 'https://www.googleapis.com/auth/contacts.readonly';
+const contactsSearch = 'https://people.googleapis.com/v1/people:searchContacts';
+const contactsScopes = [scopes[1], scopes[2], contactsScope];
 
 let gis;
 function loadIdentityLibrary() {
@@ -80,10 +83,45 @@ async function exclusive(listId, work) {
   try { return await promise; } finally { inFlight.delete(listId); }
 }
 
+async function authorizeToken(current, requestedScopes, options) {
+  const response = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => finish(reject, new SheetsError('oauthTimeout')), 120000);
+    const abort = () => finish(reject, new SheetsError('stale'));
+    function finish(callback, value) {
+      clearTimeout(timer);
+      current.controller.signal.removeEventListener('abort', abort);
+      callback(value);
+    }
+    current.controller.signal.addEventListener('abort', abort, { once: true });
+    try {
+      globalThis.google.accounts.oauth2.initTokenClient({
+        client_id: defaultClient,
+        scope: requestedScopes.join(' '),
+        include_granted_scopes: false,
+        callback: value => finish(resolve, value),
+        error_callback: error => finish(reject, new SheetsError(error.type === 'popup_closed' ? 'popupClosed' : 'oauthFailed')),
+      }).requestAccessToken(options);
+    } catch {
+      finish(reject, new SheetsError('oauthFailed'));
+    }
+  });
+  if (response.error) throw new SheetsError(response.error === 'access_denied' ? 'denied' : 'oauthFailed');
+  const granted = new Set(typeof response.scope === 'string' ? response.scope.split(/\s+/) : []);
+  if (granted.has('email')) granted.add(scopes[1]);
+  if (!requestedScopes.every(scope => granted.has(scope))) throw new SheetsError('missingScopes');
+  const lifetime = Number(response.expires_in) * 1000;
+  if (typeof response.access_token !== 'string' || !response.access_token || !Number.isFinite(lifetime) || lifetime <= 0 || lifetime > 2147483647) {
+    throw new SheetsError('oauthFailed');
+  }
+  current.token = response.access_token;
+  current.expiresAt = Date.now() + lifetime;
+}
+
 export function createCloudController({ db, onChange = () => {}, onStatus = () => {} }) {
   let cachedId = stored(accountKey);
   let session;
   let attempt;
+  let contactsSession;
   let activeListId;
   let pollTimer;
   let debounce;
@@ -95,6 +133,8 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
   }
 
   function stopSession() {
+    contactsSession?.controller.abort();
+    contactsSession = undefined;
     session?.controller.abort();
     attempt?.controller.abort();
     session = undefined;
@@ -133,37 +173,7 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
   async function authorize(current) {
     await loadIdentityLibrary();
     if (attempt !== current) throw new SheetsError('stale');
-    const response = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => finish(reject, new SheetsError('oauthTimeout')), 120000);
-      const abort = () => finish(reject, new SheetsError('stale'));
-      function finish(callback, value) {
-        clearTimeout(timer);
-        current.controller.signal.removeEventListener('abort', abort);
-        callback(value);
-      }
-      current.controller.signal.addEventListener('abort', abort, { once: true });
-      try {
-        globalThis.google.accounts.oauth2.initTokenClient({
-          client_id: defaultClient,
-          scope: scopes.join(' '),
-          include_granted_scopes: false,
-          callback: value => finish(resolve, value),
-          error_callback: error => finish(reject, new SheetsError(error.type === 'popup_closed' ? 'popupClosed' : 'oauthFailed')),
-        }).requestAccessToken({ prompt: 'select_account' });
-      } catch {
-        finish(reject, new SheetsError('oauthFailed'));
-      }
-    });
-    if (response.error) throw new SheetsError(response.error === 'access_denied' ? 'denied' : 'oauthFailed');
-    const granted = new Set(typeof response.scope === 'string' ? response.scope.split(/\s+/) : []);
-    if (granted.has('email')) granted.add(scopes[1]);
-    if (!scopes.every(scope => granted.has(scope))) throw new SheetsError('missingScopes');
-    const lifetime = Number(response.expires_in) * 1000;
-    if (typeof response.access_token !== 'string' || !response.access_token || !Number.isFinite(lifetime) || lifetime <= 0 || lifetime > 2147483647) {
-      throw new SheetsError('oauthFailed');
-    }
-    current.token = response.access_token;
-    current.expiresAt = Date.now() + lifetime;
+    await authorizeToken(current, scopes, { prompt: 'select_account' });
     const request = googleRequest(current, () => attempt === current || session === current);
     const identity = await request(identityUrl);
     if (typeof identity?.sub !== 'string' || !identity.sub.trim() ||
@@ -192,6 +202,61 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
   function currentAccount(current) {
     if (session !== current) throw new SheetsError('stale');
     return current.account.id;
+  }
+
+  function contactsEnabled() {
+    return Boolean(contactsSession?.request && Date.now() < contactsSession.expiresAt);
+  }
+
+  function searchUrl(query) {
+    const url = new URL(contactsSearch);
+    url.search = new URLSearchParams({ query, readMask: 'names,emailAddresses', pageSize: '10' });
+    return url.href;
+  }
+
+  async function enableContacts() {
+    const current = needSession();
+    if (contactsEnabled()) return;
+    contactsSession?.controller.abort();
+    const contacts = { controller: new AbortController() };
+    contactsSession = contacts;
+    try {
+      await authorizeToken(contacts, contactsScopes, { login_hint: current.account.id });
+      const request = googleRequest(contacts, () => session === current && contactsSession === contacts);
+      const identity = await request(identityUrl);
+      if (identity?.sub !== currentAccount(current)) throw new SheetsError('wrongContactsAccount');
+      await request(searchUrl(''));
+      contacts.request = request;
+    } catch (error) {
+      if (contactsSession === contacts) contactsSession = undefined;
+      contacts.controller.abort();
+      throw error;
+    }
+  }
+
+  async function searchContacts(query) {
+    if (!contactsEnabled()) throw new SheetsError('contactsExpired');
+    const contacts = contactsSession;
+    const { results = [] } = await contacts.request(searchUrl(query)).catch(error => {
+      if (error.code === 'expired' && contactsSession === contacts) {
+        contacts.controller.abort();
+        contactsSession = undefined;
+      }
+      throw error;
+    });
+    const suggestions = new Map();
+    for (const { person } of results) {
+      const name = person?.names?.[0]?.displayName;
+      for (const { value } of person?.emailAddresses ?? []) {
+        const match = typeof value === 'string' && /^([a-z0-9.]+)@gmail\.com$/i.exec(value);
+        if (!match) continue;
+        const username = match[1].toLowerCase();
+        if (!suggestions.has(username)) suggestions.set(username, {
+          username, name: typeof name === 'string' ? name : '',
+        });
+      }
+    }
+    return [...suggestions.values()].slice(0, 10);
   }
 
   async function binding(listId) {
@@ -401,7 +466,7 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
   });
 
   return {
-    account, binding, connect, disconnect,
+    account, binding, connect, contactsEnabled, disconnect, enableContacts, searchContacts,
     discoverShared, openShared, saveList, scheduleSync, setActiveList, shareList, syncList,
     prepareConnection: () => loadIdentityLibrary(),
   };
