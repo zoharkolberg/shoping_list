@@ -262,7 +262,7 @@ test('a lost Drive create response blocks a blank spreadsheet after reload', asy
   await connect();
   await page.locator('#cloud-save').click();
   await expect(page.locator('#cloud-error')).toBeVisible();
-  await expect(page.locator('#cloud-share-form')).toBeHidden();
+  await expect(page.locator('#cloud-share')).toBeHidden();
   assert.equal(driveCreates(cloud.calls).length, 1);
   assert.equal(created.meta.appProperties.initialization_status, 'initializing');
   assert.deepEqual(created.values, {});
@@ -286,7 +286,7 @@ test('a lost response after the first Sheets write recovers the same file after 
   await manageCloud(page);
   await connect();
   await page.locator('#cloud-save').click();
-  await expect(page.locator('#cloud-share-form')).toBeVisible();
+  await expect(page.locator('#cloud-share')).toBeVisible();
   assert.equal(driveCreates(cloud.calls).length, 1);
   assert.equal(created.meta.appProperties.initialization_status, 'ready');
 });
