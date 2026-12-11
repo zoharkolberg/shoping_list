@@ -1,6 +1,6 @@
 // Change the version on every shell change. The old worker keeps its own complete shell.
 const prefix = 'shopping-list-local-shell:' + self.registration.scope + ':';
-const version = prefix + '17';
+const version = prefix + '18';
 const assets = [
   'index.html', 'style.css', 'app.js', 'db.js', 'catalog.js', 'product-picker.js', 'products.json',
   'cloud.js', 'cloud-sync.js', '../sheets.js', '../sharing.js', '../picker.js',
@@ -24,11 +24,19 @@ self.addEventListener('install', (event) => {
   })());
 });
 
+let promptedActivation = false;
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'ACTIVATE_UPDATE') return;
+  promptedActivation = true;
+  event.waitUntil(self.skipWaiting());
+});
+
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const names = await caches.keys();
     await Promise.all(names.filter((name) => name.startsWith(prefix) && name !== version)
       .map((name) => caches.delete(name)));
+    if (promptedActivation) await self.clients.claim();
   })());
 });
 

@@ -665,13 +665,16 @@ test('first shell failure is visible and retryable; a complete update waits', as
   });
   assert.deepEqual(waiting, ['installed', true]);
   await add(page, 'תפוח');
-  await page.close();
-  const reopened = await context.newPage();
-  await reopened.goto(target);
-  await openList(reopened);
-  await reopened.getByRole('button', { name: 'עריכת תפוח' }).waitFor();
-  assert.equal((await snapshot(reopened)).operations.length, 3);
-  await reopened.waitForFunction(async () => (await caches.keys()).every((key) => key.endsWith(':3')));
+  await page.evaluate(() => {
+    const header = document.querySelector('header');
+    const start = new Touch({ identifier: 1, target: header, clientX: 40, clientY: 15 });
+    const end = new Touch({ identifier: 1, target: header, clientX: 40, clientY: 155 });
+    header.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [start] }));
+    header.dispatchEvent(new TouchEvent('touchend', { bubbles: true, changedTouches: [end] }));
+  });
+  await page.waitForFunction(async () => (await caches.keys()).every(key => key.endsWith(':3')));
+  await page.getByRole('button', { name: 'עריכת תפוח' }).waitFor();
+  assert.equal((await snapshot(page)).operations.length, 3);
 });
 
 test('project root opens the shopping application', async (t) => {

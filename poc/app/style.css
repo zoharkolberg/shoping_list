@@ -200,6 +200,7 @@ dialog::backdrop { background: #102a23a6; }
 .cloud-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .45rem; }
 .cloud-form { display: grid; gap: .35rem; }
 .cloud-form button { justify-self: start; }
-.cloud-share { border-block-start: 1px solid var(--line); margin-block-start: .65rem; padding-block-start: .65rem; }
-.cloud-share h3 { margin: 0; font-size: 1rem; }
+.gmail-address { display: flex; align-items: center; gap: .35rem; }
+.gmail-address input { min-width: 0; flex: 1; }
+html { overscroll-behavior-y: contain; }
 #cloud-account, #cloud-status, #cloud-error, #cloud-notice { margin-block: .4rem; }
