@@ -1,3 +1,4 @@
+import { pickSpreadsheet, pickerConfiguration } from '../picker.js';
 import { assertAccount, googleRequest, SheetsError, shoppingSheets } from '../sheets.js';
 import { shoppingSharing } from '../sharing.js';
 import { cloudListSnapshot } from './cloud-sync.js';
@@ -53,6 +54,18 @@ function persist(key, value) {
     else localStorage.removeItem(key);
   } catch {
     // Current-tab use is still available when browser storage is restricted.
+  }
+}
+
+async function loadPickerConfiguration(signal) {
+  const url = new URL('./picker-config.json', import.meta.url);
+  try {
+    const response = await fetch(url, { cache: 'no-store', credentials: 'same-origin', redirect: 'error', signal });
+    if (!response.ok) throw new Error();
+    const { apiKey } = await response.json();
+    return pickerConfiguration(defaultClient.split('-')[0], apiKey);
+  } catch {
+    throw new SheetsError(signal.aborted ? 'stale' : 'pickerConfig');
   }
 }
 
@@ -239,11 +252,23 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
   async function openShared(invitedId) {
     const current = needSession();
     let remote;
-    try {
-      remote = await current.sheets.load(invitedId, undefined, false);
-    } catch (error) {
-      if ([403, 404].includes(error.status)) throw new SheetsError('inviteAccess');
-      throw error;
+    if (invitedId) {
+      try {
+        remote = await current.sheets.load(invitedId, undefined, false);
+      } catch (error) {
+        if (![403, 404].includes(error.status)) throw error;
+      }
+    }
+    if (!remote) {
+      const config = await loadPickerConfiguration(current.controller.signal);
+      const id = await pickSpreadsheet(current, config, invitedId);
+      if (!id) return null;
+      try {
+        remote = await current.sheets.load(id, undefined, false);
+      } catch (error) {
+        if ([403, 404].includes(error.status) && invitedId) throw new SheetsError('inviteAccess');
+        throw error;
+      }
     }
     const accountId = currentAccount(current);
     const snapshot = cloudListSnapshot(remote, accountId);

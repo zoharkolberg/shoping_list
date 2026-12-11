@@ -1,0 +1,48 @@
+name: Deploy shopping list to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shopping-list-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - name: Prepare static site and optional Picker configuration
+        env:
+          PICKER_BROWSER_KEY: ${{ secrets.PICKER_BROWSER_KEY }}
+        run: |
+          mkdir _site
+          git archive HEAD index.html privacy.html poc | tar -x -C _site
+          python3 - <<'PY'
+          import json, os, pathlib, re
+          key = os.environ["PICKER_BROWSER_KEY"]
+          if key:
+              if not re.fullmatch(r"AIza[A-Za-z0-9_-]{35}", key):
+                  raise SystemExit("Invalid PICKER_BROWSER_KEY format")
+              pathlib.Path("_site/poc/app/picker-config.json").write_text(
+                  json.dumps({"apiKey": key}), encoding="utf-8")
+          PY
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4
