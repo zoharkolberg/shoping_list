@@ -555,7 +555,7 @@ test('relative manifest, static-only worker cache and offline editing in a new t
     'app.js', 'catalog.js', 'db.js', 'icon-192.png', 'icon-512.png',
     'icon-maskable-512.png', 'index.html', 'manifest.webmanifest', 'style.css',
     'product-picker.js', 'products.json', 'cloud.js', 'cloud-sync.js',
-    '../sharing.js', '../sheets.js',
+    '../picker.js', '../sharing.js', '../sheets.js',
   ].map((path) => new URL(path, app).href).sort());
   await page.close();
   await context.setOffline(true);
