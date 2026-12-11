@@ -534,7 +534,7 @@ function setActiveCloudList(listId) {
 const cloudErrors = {
   expired: 'יש להתחבר מחדש ל־Google כדי להמשיך.',
   network: 'החיבור ל־Google אינו זמין כרגע. אפשר לנסות שוב לאחר חידוש החיבור.',
-  pickerConfig: 'בחירת גיליונות עדיין אינה זמינה בגרסה זו.',
+  pickerConfig: 'Google Picker טרם הוגדר בפריסה. בפעם הראשונה דרוש אישור של הגיליון לפני שהרשימה תופיע באפליקציה.',
   pickerLoad: 'חלון הבחירה של Google לא נטען. אפשר לנסות שוב.',
   inviteAccess: 'לא ניתן לפתוח את הרשימה מהקישור. ודאו שבעל הרשימה שיתף אותה עם חשבון Google הנוכחי.',
   gisLoad: 'מסך הכניסה של Google לא נטען. אפשר לנסות שוב.',
@@ -575,6 +575,7 @@ function renderCloudDialog() {
       : 'כדי להשתמש ב־Drive, יש להתחבר לחשבון Google.';
   byId('cloud-connect').textContent = connected ? 'חיבור מחדש או החלפת חשבון' : 'התחברות ל־Google';
   byId('cloud-disconnect').hidden = !account;
+  byId('cloud-discover').hidden = !connected || Boolean(cloudList) || Boolean(invitedFile());
   byId('cloud-open').hidden = !connected || Boolean(cloudList);
   byId('cloud-link').hidden = !bound;
   byId('cloud-save').hidden = !connected || !cloudList || bound;
@@ -639,8 +640,16 @@ byId('cloud-connect').addEventListener('click', () => void cloudAction(async () 
   activeCloudKey = undefined;
   await refreshCloudSelection();
   if (invitedFile()) return openCloudList(invitedFile());
-  return 'החיבור ל־Google הושלם.';
+  return refreshSharedLists();
 }));
+async function refreshSharedLists() {
+  const count = await cloud.discoverShared();
+  await refresh();
+  return count ? 'הרשימות המשותפות שאושרו זמינות במסך הראשי.'
+    : 'לא נמצאו רשימות משותפות שאושרו לאפליקציה. לפתיחה ראשונה השתמשו בקישור לרשימה או בבחירת גיליון.';
+}
+
+byId('cloud-discover').addEventListener('click', () => void cloudAction(refreshSharedLists));
 byId('cloud-disconnect').addEventListener('click', () => void cloudAction(async () => {
   await cloud.disconnect();
   await refreshCloudSelection();

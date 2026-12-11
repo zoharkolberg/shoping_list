@@ -198,7 +198,7 @@ function syntheticCloud() {
       pickerAccess.add(id);
       await page.evaluate(id => window.deliverPicker({ action: 'picked', docs: [{ id }] }), id);
     }
-    return { context, page, connect, pick, configurePicker: () => { configured = true; } };
+    return { context, page, connect, pick, authorizeFile: id => pickerAccess.add(id), configurePicker: () => { configured = true; } };
   }
   return { files, calls, hooks, profile };
 }
@@ -322,7 +322,7 @@ test('two isolated Google profiles share and edit one Drive list with synthetic 
   await expect(invited.page.getByRole('dialog', { name: 'פתיחת רשימה משותפת' })).toBeVisible();
   await expect(invited.page.locator('#cloud-config')).toHaveCount(0);
   await invited.connect({ staysOpen: false });
-  await expect(invited.page.locator('#cloud-error')).toContainText('אינה זמינה');
+  await expect(invited.page.locator('#cloud-error')).toContainText('טרם הוגדר');
   invited.configurePicker();
   await invited.page.locator('#cloud-open').click();
   await invited.pick(created.id);
@@ -331,6 +331,16 @@ test('two isolated Google profiles share and edit one Drive list with synthetic 
   await expect(invited.page.locator('#active')).toContainText('2 יח׳');
   await expect(invited.page.locator('#add-name')).toBeHidden();
   assert.equal(cloud.calls.filter(call => call.account === 'B' && call.method !== 'GET').length, 0);
+
+  const returning = await cloud.profile(t, 'B');
+  returning.authorizeFile(created.id);
+  await returning.page.locator('#cloud-settings').click();
+  await returning.connect();
+  await expect(returning.page.locator('#cloud-status')).toContainText('זמינות במסך הראשי');
+  await closeCloud(returning.page);
+  await expect(returning.page.locator('#saved-lists')).toContainText(listName);
+  assert.equal(await returning.page.evaluate(() => window.deliverPicker), undefined);
+
 
   await manageCloud(owner.page);
   await share(owner.page, 'writer');

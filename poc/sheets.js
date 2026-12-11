@@ -361,6 +361,7 @@ export function shoppingSheets(request, pending, account) {
 
   async function inspectCandidates(files) {
     const candidates = [];
+    const snapshots = new Map();
     const identities = new Map(files.map(file => [file.id, file]));
     for (const file of files) {
       if (typeof file.name !== "string" || !file.name.startsWith(prefix) ||
@@ -374,6 +375,7 @@ export function shoppingSheets(request, pending, account) {
         const snapshot = await read(file);
         if (!file.appProperties?.list_id) identities.set(file.id, snapshot.file);
         candidates.push({ file: snapshot.file, issue: "" });
+        snapshots.set(file.id, snapshot);
       } catch (error) {
         const inaccessible = error.code === "api" && [403, 404].includes(error.status);
         if (!inaccessible && !["schema", "unrelated", "duplicateItem"].includes(error.code)) throw error;
@@ -390,7 +392,7 @@ export function shoppingSheets(request, pending, account) {
         candidate.issue = "duplicateList";
       }
     }
-    return { candidates, identities: discovered };
+    return { candidates, identities: discovered, snapshots };
   }
 
   async function findListMatches(listId, includeSharedMetadata) {
@@ -403,6 +405,13 @@ export function shoppingSheets(request, pending, account) {
 
   async function discover() {
     return (await inspectCandidates(await listFiles())).candidates;
+  }
+
+  async function discoverShared() {
+    const { candidates, snapshots } = await inspectCandidates(await listFiles());
+    return candidates
+      .filter(({ file, issue }) => !issue && file.shared === true && !file.ownedByMe)
+      .map(({ file }) => snapshots.get(file.id));
   }
 
   async function load(id, expectedListId, requireListed = true) {
@@ -753,7 +762,7 @@ export function shoppingSheets(request, pending, account) {
   }
 
   return {
-    discover, load, create, createFromSnapshot, applyItemOperation, append, update,
+    discover, discoverShared, load, create, createFromSnapshot, applyItemOperation, append, update,
     reconcile, diagnose, selected, getFile,
   };
 }
