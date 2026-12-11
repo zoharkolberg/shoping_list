@@ -147,33 +147,6 @@ function syntheticCloud() {
       const person = route.request().headers().authorization.replace(/^Bearer /, '');
       return route.fulfill({ json: { sub: person, email: person + '@example.test' } });
     });
-    await context.route('https://apis.google.com/js/api.js', route => route.fulfill({
-      contentType: 'text/javascript',
-      body: `
-        window.gapi = {load(name, options) { options.callback(); }};
-        window.google.picker = {
-          ViewId: {SPREADSHEETS: 'sheets'},
-          DocsViewMode: {LIST: 'list'},
-          Action: {PICKED: 'picked', CANCEL: 'cancel', LOADED: 'loaded'},
-          DocsView: class {
-            setMimeTypes() { return this; }
-            setMode() { return this; }
-            setFileIds(id) { window.pickerTarget = id; return this; }
-          },
-          PickerBuilder: class {
-            addView() { return this; }
-            setOAuthToken() { return this; }
-            setAppId() { return this; }
-            setDeveloperKey() { return this; }
-            setOrigin() { return this; }
-            setCallback(callback) { this.callback = callback; return this; }
-            build() {
-              return {setVisible: visible => { window.deliverPicker = visible ? this.callback : undefined; }};
-            }
-          }
-        };
-      `,
-    }));
     for (const prefix of [drive, sheets]) await context.route(prefix + '**', route => google(route, pickerAccess));
     const page = await context.newPage();
     page.on('pageerror', error => errors.push(error.message));
@@ -190,12 +163,7 @@ function syntheticCloud() {
       }, [account, scope]);
       if (staysOpen) await expect(page.locator('#cloud-dialog')).toContainText(account + '@example.test');
     }
-    async function pick(id) {
-      await page.waitForFunction(() => typeof window.deliverPicker === 'function');
-      pickerAccess.add(id);
-      await page.evaluate(id => window.deliverPicker({ action: 'picked', docs: [{ id }] }), id);
-    }
-    return { context, page, connect, pick };
+    return { context, page, connect, authorizeFile: id => pickerAccess.add(id) };
   }
   return { files, calls, hooks, profile };
 }
@@ -319,8 +287,9 @@ test('two isolated Google profiles share and edit one Drive list with synthetic 
   await expect(invited.page.getByRole('dialog', { name: 'פתיחת רשימה משותפת' })).toBeVisible();
   await expect(invited.page.locator('#cloud-config')).toHaveCount(0);
   await invited.connect({ staysOpen: false });
-  await invited.pick(created.id);
-  assert.equal(await invited.page.evaluate(() => window.pickerTarget), created.id);
+  await expect(invited.page.locator('#cloud-error')).toContainText('אינו זמין כרגע');
+  invited.authorizeFile(created.id);
+  await invited.page.locator('#cloud-open').click();
   await expect(invited.page.getByRole('heading', { name: listName, exact: true })).toBeVisible();
   await expect(invited.page.locator('#active')).toContainText('2 יח׳');
   await expect(invited.page.locator('#add-name')).toBeHidden();

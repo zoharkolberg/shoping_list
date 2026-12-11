@@ -1,4 +1,3 @@
-import { pickSpreadsheet, pickerConfiguration } from '../picker.js';
 import { assertAccount, googleRequest, SheetsError, shoppingSheets } from '../sheets.js';
 import { shoppingSharing } from '../sharing.js';
 import { cloudListSnapshot } from './cloud-sync.js';
@@ -13,8 +12,6 @@ const scopes = [
   'openid',
 ];
 const defaultClient = '946282263029-8405d24ocaod03u98oag7cekioab0qkc.apps.googleusercontent.com';
-// Public browser key restricted to Picker and the approved web origins.
-const pickerConfig = pickerConfiguration('946282263029', 'AIzaSyBAJ5ybWzsT5uUcqNA83ml8ybcCk5NcMX0');
 const accountKey = 'shoping-list-poc.cloud-account';
 const identityUrl = 'https://openidconnect.googleapis.com/v1/userinfo';
 
@@ -242,22 +239,11 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
   async function openShared(invitedId) {
     const current = needSession();
     let remote;
-    if (invitedId) {
-      try {
-        remote = await current.sheets.load(invitedId, undefined, false);
-      } catch (error) {
-        if (![403, 404].includes(error.status)) throw error;
-      }
-    }
-    if (!remote) {
-      const id = await pickSpreadsheet(current, pickerConfig, invitedId);
-      if (!id) return null;
-      try {
-        remote = await current.sheets.load(id, undefined, false);
-      } catch (error) {
-        if ([403, 404].includes(error.status) && invitedId) throw new SheetsError('inviteAccess');
-        throw error;
-      }
+    try {
+      remote = await current.sheets.load(invitedId, undefined, false);
+    } catch (error) {
+      if ([403, 404].includes(error.status)) throw new SheetsError('inviteAccess');
+      throw error;
     }
     const accountId = currentAccount(current);
     const snapshot = cloudListSnapshot(remote, accountId);

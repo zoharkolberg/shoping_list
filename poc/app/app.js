@@ -534,8 +534,7 @@ function setActiveCloudList(listId) {
 const cloudErrors = {
   expired: 'יש להתחבר מחדש ל־Google כדי להמשיך.',
   network: 'החיבור ל־Google אינו זמין כרגע. אפשר לנסות שוב לאחר חידוש החיבור.',
-  inviteAccess: 'לא ניתן לפתוח את הרשימה מהקישור. ודאו שבעל הרשימה שיתף אותה עם חשבון Google הנוכחי.',
-  pickerLoad: 'חלון הבחירה של Google לא נטען. אפשר לנסות שוב.',
+  inviteAccess: 'לא ניתן לפתוח את הרשימה מהקישור. ודאו שבעל הרשימה שיתף אותה עם חשבון Google הנוכחי. אישור גישה לגיליון חדש באמצעות Google Picker אינו זמין כרגע.',
   gisLoad: 'מסך הכניסה של Google לא נטען. אפשר לנסות שוב.',
   popupClosed: 'חלון ההתחברות נסגר לפני סיום הפעולה.',
   oauthTimeout: 'זמן ההתחברות הסתיים. אפשר לנסות שוב.',
@@ -574,7 +573,7 @@ function renderCloudDialog() {
       : 'כדי להשתמש ב־Drive, יש להתחבר לחשבון Google.';
   byId('cloud-connect').textContent = connected ? 'חיבור מחדש או החלפת חשבון' : 'התחברות ל־Google';
   byId('cloud-disconnect').hidden = !account;
-  byId('cloud-open').hidden = !connected || Boolean(cloudList);
+  byId('cloud-open').hidden = !connected || !invitedFile() || Boolean(cloudList);
   byId('cloud-link').hidden = !bound;
   byId('cloud-save').hidden = !connected || !cloudList || bound;
   byId('cloud-sync').hidden = !connected || !bound;
