@@ -22,7 +22,9 @@
     <p id="cloud-notice" role="status" hidden></p>
     <button id="retry" type="button" hidden>ניסיון נוסף</button>
     <p id="offline-error" role="status" hidden>לא ניתן להכין פתיחה ללא חיבור. אפשר לנסות שוב בטעינה הבאה.</p>
-    <p id="update" role="status" hidden>גרסה חדשה מוכנה. כדי לעדכן בזמן שנוח לך, סגרו את כל חלונות הרשימה ופתחו אותה מחדש.</p>
+    <button id="refresh-app" type="button">רענון</button>
+    <p id="refresh-status" role="status" hidden></p>
+    <button id="update" type="button" hidden>גרסה חדשה מוכנה · עדכון עכשיו</button>
     <section id="list-overview" aria-label="ניהול רשימות" hidden>
       <div class="cloud-actions">
         <button id="cloud-settings" type="button">Google Drive</button>
@@ -81,6 +83,7 @@
       <p id="manage-error" role="alert" hidden></p>
       <div class="actions">
         <button class="primary">שמירת שם</button>
+        <button type="button" id="manage-share-link" hidden>שיתוף קישור לרשימה</button>
         <button type="button" id="manage-cloud">שמירה ושיתוף ב־Drive</button>
         <button type="button" id="show-trash">העברה לסל המחזור</button>
         <button type="button" data-close="manage">ביטול</button>
@@ -101,24 +104,32 @@
       <button id="cloud-save" type="button" hidden>שמירה ב־Google Drive</button>
       <button id="cloud-sync" type="button" hidden>סנכרון עכשיו</button>
     </div>
-    <div id="cloud-link" hidden>
-      <button id="cloud-share-link" type="button">שיתוף קישור לאפליקציה</button>
-      <p>הקישור פותח את הרשימה למי שקיבל גישה לפי אימייל.</p>
-    </div>
-    <form id="cloud-share-form" class="cloud-form cloud-share" hidden>
-      <h3>שיתוף לפי אימייל</h3>
-      <label for="cloud-recipient">כתובת האימייל של המשתתף</label>
-      <input id="cloud-recipient" name="recipient" type="email" dir="ltr" autocomplete="off" required>
-      <label for="cloud-role">הרשאה</label>
-      <select id="cloud-role" name="role">
-        <option value="reader">צפייה</option>
-        <option value="writer">עריכה</option>
-      </select>
-      <button class="primary" type="submit">שיתוף הרשימה</button>
-    </form>
+    <button id="cloud-share" type="button" hidden>שיתוף הרשימה</button>
     <div class="actions">
       <button type="button" data-close="cloud-dialog">סגירה</button>
     </div>
+  </dialog>
+  <dialog id="share-list" aria-labelledby="share-list-title">
+    <form id="cloud-share-form" class="cloud-form">
+      <h2 id="share-list-title">שיתוף הרשימה</h2>
+      <label for="cloud-recipient">שם משתמש ב־Gmail</label>
+      <div class="gmail-address" dir="ltr">
+        <input id="cloud-recipient" name="recipient" type="text" inputmode="email"
+          autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64"
+          pattern="[A-Za-z0-9.]+" aria-describedby="gmail-domain" required>
+        <span id="gmail-domain">@gmail.com</span>
+      </div>
+      <label for="cloud-role">הרשאה</label>
+      <select id="cloud-role" name="role">
+        <option value="reader">צופה</option>
+        <option value="writer">עורך</option>
+      </select>
+      <p id="share-error" role="alert" hidden></p>
+      <div class="actions">
+        <button class="primary" type="submit">שיתוף הרשימה</button>
+        <button type="button" data-close="share-list">ביטול</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="confirm-trash" aria-labelledby="confirm-trash-title">
     <form id="trash-form">

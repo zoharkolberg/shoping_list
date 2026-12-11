@@ -35,7 +35,7 @@ function syntheticCloud() {
       if (!file) return undefined;
       if (file.owner === account) return 'owner';
       if (!pickerAccess.has(file.id)) return undefined;
-      return file.permissions.find(permission => permission.emailAddress === account + '@example.test')?.role;
+      return file.permissions.find(permission => permission.emailAddress === account.toLowerCase() + '@gmail.com')?.role;
     }
 
     function describe(file) {
@@ -54,7 +54,7 @@ function syntheticCloud() {
         const id = 'synthetic-file-' + files.size;
         const file = {
           id, owner: account, meta: body, tabs: ['Sheet1'], values: {},
-          permissions: [{ id: 'owner', type: 'user', role: 'owner', emailAddress: account + '@example.test' }],
+          permissions: [{ id: 'owner', type: 'user', role: 'owner', emailAddress: account.toLowerCase() + '@gmail.com' }],
         };
         files.set(id, file);
         if (hooks.abortAfterCreate) {
@@ -145,7 +145,7 @@ function syntheticCloud() {
     }));
     await context.route('https://openidconnect.googleapis.com/v1/userinfo', route => {
       const person = route.request().headers().authorization.replace(/^Bearer /, '');
-      return route.fulfill({ json: { sub: person, email: person + '@example.test' } });
+      return route.fulfill({ json: { sub: person, email: person.toLowerCase() + '@gmail.com' } });
     });
     let configured = false;
     await context.route(app + 'picker-config.json', route => configured
@@ -191,7 +191,7 @@ function syntheticCloud() {
         delete window.deliverToken;
         callback({ access_token, scope, expires_in: 3600 });
       }, [account, scope]);
-      if (staysOpen) await expect(page.locator('#cloud-dialog')).toContainText(account + '@example.test');
+      if (staysOpen) await expect(page.locator('#cloud-dialog')).toContainText(account.toLowerCase() + '@gmail.com');
     }
     async function pick(id) {
       await page.waitForFunction(() => typeof window.deliverPicker === 'function');
@@ -222,7 +222,9 @@ async function closeCloud(page) {
 }
 
 async function share(page, role) {
-  await page.locator('#cloud-recipient').fill('B@example.test');
+  await page.locator('#cloud-share').click();
+  await page.locator('#cloud-recipient').fill('b@gmail.com');
+  await expect(page.locator('#cloud-recipient')).toHaveValue('b');
   await page.locator('#cloud-role').selectOption(role);
   await page.locator('#cloud-share-form button[type=submit]').click();
   await expect(page.locator('#cloud-status')).toHaveText('הרשימה שותפה.');
@@ -260,7 +262,7 @@ test('a lost Drive create response blocks a blank spreadsheet after reload', asy
   await connect();
   await page.locator('#cloud-save').click();
   await expect(page.locator('#cloud-error')).toBeVisible();
-  await expect(page.locator('#cloud-share-form')).toBeHidden();
+  await expect(page.locator('#cloud-share')).toBeHidden();
   assert.equal(driveCreates(cloud.calls).length, 1);
   assert.equal(created.meta.appProperties.initialization_status, 'initializing');
   assert.deepEqual(created.values, {});
@@ -284,7 +286,7 @@ test('a lost response after the first Sheets write recovers the same file after 
   await manageCloud(page);
   await connect();
   await page.locator('#cloud-save').click();
-  await expect(page.locator('#cloud-share-form')).toBeVisible();
+  await expect(page.locator('#cloud-share')).toBeVisible();
   assert.equal(driveCreates(cloud.calls).length, 1);
   assert.equal(created.meta.appProperties.initialization_status, 'ready');
 });
@@ -301,7 +303,7 @@ test('two isolated Google profiles share and edit one Drive list with synthetic 
   await manageCloud(owner.page);
   await owner.connect();
   await owner.page.locator('#cloud-save').click();
-  await expect(owner.page.locator('#cloud-share-form')).toBeVisible();
+  await expect(owner.page.locator('#cloud-share')).toBeVisible();
   const [created] = cloud.files.values();
   assert.equal(created.meta.writersCanShare, false);
   assert.equal(created.values.Items[1][1], itemName);
@@ -310,10 +312,12 @@ test('two isolated Google profiles share and edit one Drive list with synthetic 
   await owner.page.evaluate(() => {
     navigator.share = async ({ url }) => { window.sharedAppUrl = url; };
   });
-  await owner.page.locator('#cloud-share-link').click();
+  await closeCloud(owner.page);
+  await owner.page.locator('#manage-list').click();
+  await owner.page.locator('#manage-share-link').click();
   const invite = await owner.page.evaluate(() => window.sharedAppUrl);
   assert.equal(invite, app + '#invite=' + created.id);
-  await closeCloud(owner.page);
+  await owner.page.locator('[data-close=manage]').click();
   await changeQuantity(owner.page, 2);
   await expect.poll(() => created.values.Items[1][2]).toBe(2);
 
@@ -345,7 +349,7 @@ test('two isolated Google profiles share and edit one Drive list with synthetic 
   await manageCloud(owner.page);
   await share(owner.page, 'writer');
   await manageCloud(invited.page);
-  await expect(invited.page.locator('#cloud-share-form')).toBeHidden();
+  await expect(invited.page.locator('#cloud-share')).toBeHidden();
   await invited.page.locator('#cloud-sync').click();
   await expect(invited.page.locator('#cloud-status')).toContainText('סנכרון');
   await closeCloud(invited.page);
@@ -376,7 +380,7 @@ test('two isolated Google profiles share and edit one Drive list with synthetic 
   const shares = cloud.calls.filter(({ method, url }) => method !== 'GET' && url.pathname.includes('/permissions'));
   assert.equal(shares[0].url.searchParams.get('sendNotificationEmail'), 'true');
   assert.deepEqual(shares.map(({ account, body }) => [account, body]), [
-    ['A', { type: 'user', role: 'reader', emailAddress: 'B@example.test' }],
+    ['A', { type: 'user', role: 'reader', emailAddress: 'b@gmail.com' }],
     ['A', { role: 'writer' }],
   ]);
   assert.ok(cloud.calls.some(({ method, account, url }) =>

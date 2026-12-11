@@ -15,6 +15,7 @@ const purchased = byId('purchased');
 const manageDialog = byId('manage');
 const cloudDialog = byId('cloud-dialog');
 const cloudShare = byId('cloud-share-form');
+const shareDialog = byId('share-list');
 const trashDialog = byId('confirm-trash');
 const deleteListDialog = byId('confirm-delete-list');
 const collator = new Intl.Collator('he');
@@ -332,6 +333,7 @@ function openManage(list) {
   byId('manage-name').readOnly = !nameAllowed;
   byId('manage-form').querySelector('button[type="submit"], button:not([type])').hidden = !nameAllowed;
   byId('show-trash').hidden = Boolean(list.spreadsheet_id);
+  byId('manage-share-link').hidden = !list.spreadsheet_id;
   showError('manage-error');
   manageDialog.showModal();
   (nameAllowed ? byId('manage-name') : byId('manage-cloud')).focus();
@@ -577,10 +579,9 @@ function renderCloudDialog() {
   byId('cloud-disconnect').hidden = !account;
   byId('cloud-discover').hidden = !connected || Boolean(cloudList) || Boolean(invitedFile());
   byId('cloud-open').hidden = !connected || Boolean(cloudList);
-  byId('cloud-link').hidden = !bound;
   byId('cloud-save').hidden = !connected || !cloudList || bound;
   byId('cloud-sync').hidden = !connected || !bound;
-  cloudShare.hidden = !connected || !bound || !cloudList.owned_by_me || cloudList.can_share === false;
+  byId('cloud-share').hidden = !connected || !bound || !cloudList.owned_by_me || cloudList.can_share === false;
   cloudDialog.setAttribute('aria-busy', String(cloudBusy));
   for (const control of cloudDialog.querySelectorAll('button, input, select')) control.disabled = cloudBusy;
 }
@@ -701,16 +702,49 @@ byId('share-app').addEventListener('click', async () => {
     showError('error', new Error('לא ניתן לשתף את הקישור. אפשר להעתיק את כתובת האפליקציה משורת הכתובת.'));
   }
 });
-byId('cloud-share-link').addEventListener('click', () => void cloudAction(() =>
-  shareAppLink(cloudList.name, cloudList.spreadsheet_id)));
-cloudShare.addEventListener('submit', (event) => {
-  event.preventDefault();
-  const { recipient, role } = Object.fromEntries(new FormData(cloudShare));
-  void cloudAction(async () => {
-    await cloud.shareList(cloudList.list_id, recipient.trim(), role);
-    cloudShare.reset();
-    return 'הרשימה שותפה.';
-  });
+byId('manage-share-link').addEventListener('click', async () => {
+  showError('manage-error');
+  try {
+    const message = await shareAppLink(managedList.name, managedList.spreadsheet_id);
+    if (message) {
+      manageDialog.close();
+      byId('refresh-status').textContent = message;
+      byId('refresh-status').hidden = false;
+    }
+  } catch {
+    showError('manage-error', new Error('לא ניתן לשתף את הקישור לרשימה.'));
+  }
+});
+
+function returnToCloudDialog() {
+  if (!cloudDialog.open) cloudDialog.showModal();
+}
+byId('cloud-share').addEventListener('click', () => {
+  cloudShare.reset();
+  showError('share-error');
+  cloudDialog.close();
+  shareDialog.showModal();
+});
+shareDialog.addEventListener('close', returnToCloudDialog);
+shareDialog.addEventListener('cancel', event => {
+  if (cloudBusy) event.preventDefault();
+});
+const recipientInput = byId('cloud-recipient');
+recipientInput.addEventListener('input', () => {
+  recipientInput.value = recipientInput.value.trim().replace(/@gmail\.com$/i, '');
+});
+lock(cloudShare, async ({ recipient, role }) => {
+  cloudBusy = true;
+  showError('share-error');
+  try {
+    await cloud.shareList(cloudList.list_id, recipient.toLowerCase() + '@gmail.com', role);
+    cloudStatus('הרשימה שותפה.');
+    shareDialog.close();
+  } catch (error) {
+    showError('share-error', cloudError(error));
+  } finally {
+    cloudBusy = false;
+  }
 });
 
 async function start() {
@@ -742,10 +776,70 @@ async function start() {
 byId('retry').addEventListener('click', start);
 start();
 
+let workerRegistration;
+let refreshing = false;
+let applyingUpdate = false;
+const refreshButton = byId('refresh-app');
+const refreshStatus = byId('refresh-status');
+
+function activateWaitingWorker() {
+  if (!workerRegistration?.waiting || applyingUpdate) return false;
+  applyingUpdate = true;
+  byId('update').disabled = true;
+  workerRegistration.waiting.postMessage({ type: 'ACTIVATE_UPDATE' });
+  return true;
+}
+
+async function refreshApp() {
+  if (!db || refreshing || applyingUpdate || document.querySelector('dialog[open]')) return;
+  refreshing = true;
+  refreshButton.disabled = true;
+  refreshStatus.hidden = false;
+  refreshStatus.textContent = 'מרעננים…';
+  try {
+    if (navigator.onLine !== false) {
+      await workerRegistration?.update().catch(() => {});
+      if (activateWaitingWorker()) return;
+      if (cloud.account() && !cloud.account().offline) {
+        if (current?.list.spreadsheet_id) await cloud.syncList(current.list.list_id);
+        else if (!current) await cloud.discoverShared();
+      }
+    }
+    await refresh();
+    refreshStatus.textContent = navigator.onLine === false
+      ? 'הרשימות במכשיר רועננו. אין חיבור לרשת.' : 'הרשימות רועננו.';
+  } catch (error) {
+    refreshStatus.textContent = cloudError(error).message;
+  } finally {
+    refreshing = false;
+    refreshButton.disabled = false;
+  }
+}
+
+refreshButton.addEventListener('click', () => void refreshApp());
+byId('update').addEventListener('click', activateWaitingWorker);
+
+let pullStart;
+window.addEventListener('touchstart', event => {
+  const touch = event.touches[0];
+  pullStart = event.touches.length === 1 && window.scrollY <= 0 &&
+    !event.target.closest('dialog, input, select, textarea, button, a')
+    ? { x: touch.clientX, y: touch.clientY } : null;
+}, { passive: true });
+window.addEventListener('touchcancel', () => { pullStart = null; }, { passive: true });
+window.addEventListener('touchend', event => {
+  const start = pullStart;
+  pullStart = null;
+  const touch = event.changedTouches[0];
+  if (start && touch && !event.touches.length && window.scrollY <= 0 &&
+      touch.clientY - start.y >= 85 && Math.abs(touch.clientX - start.x) < 55) void refreshApp();
+}, { passive: true });
+
 if ('serviceWorker' in navigator) {
   const preparationError = byId('offline-error');
   navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
     .then((registration) => {
+      workerRegistration = registration;
       function showWorkerState() {
         const installing = registration.installing;
         const preparing = installing && installing.state !== 'redundant';
@@ -758,7 +852,10 @@ if ('serviceWorker' in navigator) {
       }
       watchInstallation();
       registration.addEventListener('updatefound', watchInstallation);
-      navigator.serviceWorker.addEventListener('controllerchange', showWorkerState);
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (applyingUpdate) location.reload();
+        else showWorkerState();
+      });
     })
     .catch(() => {
       preparationError.hidden = false;
