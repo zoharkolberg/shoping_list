@@ -4,6 +4,8 @@
 
 ## גרסת הפיילוט שפורסמה
 
+באישור הבעלים, [PR #23](https://github.com/zoharkolberg/shoping_list/pull/23) החזיר את קוד Picker לפתיחה ראשונה של קישור, עם הגדרה בזמן פריסה בלבד. 74 בדיקות מקומיות עברו. להפעלה חיה דרושים מפתח דפדפן חדש ומוגבל בסוד PICKER_BROWSER_KEY ומקור פריסת Pages מסוג GitHub Actions. ההפעלה ובדיקה מול Google חי עדיין פתוחות. אין להשתמש במפתח הישן.
+
 התראת GitHub על מפתח Google Picker חשוף טופלה בקוד ב־[PR #22](https://github.com/zoharkolberg/shoping_list/pull/22): המפתח הוסר, מעטפת 15 הוכנה, ופתיחת גיליון שדורש אישור ראשון ב־Picker הושהתה. קישורים לגיליונות שכבר אושרו נשארו נתמכים. 74 בדיקות מקומיות עברו. ביטול המפתח ב־Google Cloud עדיין נדרש. המסוף לא היה נגיש בדפדפן ההרצה. התראת GitHub נשארת פתוחה עד לביטול. [פריסה](https://github.com/zoharkolberg/shoping_list/actions/runs/48738400166).
 
 צילום מסך Branding הראה ששדות דף הבית ומדיניות הפרטיות ריקים. [PR #21](https://github.com/zoharkolberg/shoping_list/pull/21) פרסם [עמוד מדיניות פרטיות](https://zoharkolberg.github.io/shoping_list/privacy.html) וקישור אליו מדף האפליקציה. שני תרחישי Chromium עברו וקבצי הדף והקישור אומתו ב־Pages. מילוי Branding והעברה ל־In production עדיין פתוחים ב־Google Cloud.
@@ -151,3 +153,5 @@
 - **10 בדצמבר 2026** — צילום מסך Branding הראה ששדות דף הבית ומדיניות הפרטיות ריקים. [PR #21](https://github.com/zoharkolberg/shoping_list/pull/21) פרסם [עמוד מדיניות פרטיות](https://zoharkolberg.github.io/shoping_list/privacy.html) וקישור אליו מדף האפליקציה. שני תרחישי Chromium עברו וקבצי הדף והקישור אומתו ב־Pages. מילוי Branding והעברה ל־In production עדיין פתוחים ב־Google Cloud.
 
 - **11 בדצמבר 2026** — התראת GitHub על מפתח Google Picker חשוף טופלה בקוד ב־[PR #22](https://github.com/zoharkolberg/shoping_list/pull/22): המפתח הוסר, מעטפת 15 הוכנה, ופתיחת גיליון שדורש אישור ראשון ב־Picker הושהתה. קישורים לגיליונות שכבר אושרו נשארו נתמכים. 74 בדיקות מקומיות עברו. ביטול המפתח ב־Google Cloud עדיין נדרש. המסוף לא היה נגיש בדפדפן ההרצה. התראת GitHub נשארת פתוחה עד לביטול. [פריסה](https://github.com/zoharkolberg/shoping_list/actions/runs/48738400166).
+
+- **11 בדצמבר 2026** — באישור הבעלים, [PR #23](https://github.com/zoharkolberg/shoping_list/pull/23) החזיר את קוד Picker לפתיחה ראשונה של קישור, עם הגדרה בזמן פריסה בלבד. 74 בדיקות מקומיות עברו. להפעלה חיה דרושים מפתח דפדפן חדש ומוגבל בסוד PICKER_BROWSER_KEY ומקור פריסת Pages מסוג GitHub Actions. ההפעלה ובדיקה מול Google חי עדיין פתוחות. אין להשתמש במפתח הישן.
