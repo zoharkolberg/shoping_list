@@ -4,6 +4,8 @@
 
 ## גרסת הפיילוט שפורסמה
 
+לבקשת הבעלים נוסף [עמוד תנאי שימוש](https://zoharkolberg.github.io/shoping_list/terms.html) ל־Google OAuth Branding. [PR #27](https://github.com/zoharkolberg/shoping_list/pull/27) פורסם, והעמוד והקישור אליו אומתו ב־Pages. הזנת הכתובת ב־Google Cloud והגשת People API לאימות עדיין פתוחות.
+
 לבקשת הבעלים, [PR #26](https://github.com/zoharkolberg/shoping_list/pull/26) פרסם מעטפת 19 עם הצעות Gmail דרך People API. האפליקציה מבקשת הרשאת קריאה בלחיצה יזומה בלבד ומוודאת התאמה לחשבון המחובר. הקלדה ידנית זמינה, ומדיניות הפרטיות עודכנה. 74 בדיקות מקומיות עברו מול שירות מדומה. הפעלת People API, הגדרת contacts.readonly במסך Data Access ובדיקת אנשי קשר מול Google חי עדיין פתוחות. [פריסה](https://github.com/zoharkolberg/shoping_list/actions/runs/48800727916).
 
 לאחר משוב הבעלים, [PR #25](https://github.com/zoharkolberg/shoping_list/pull/25) פרסם מעטפת 18. נוספו רענון במשיכה ובכפתור, הפעלת עדכון בלי לסגור חלון, טופס שיתוף לפי שם משתמש ב־Gmail ותפקיד, וקישור רשימה בתפריט ניהול הרשימה. קישור כללי לאפליקציה נשאר במסך הראשי. 74 בדיקות עברו. לאחר תיקון שם הסוד, תצורת Picker נמצאה באתר עם פורמט תקין. פתיחה ראשונה מול Google במכשיר אמיתי עדיין ממתינה. [פריסה](https://github.com/zoharkolberg/shoping_list/actions/runs/48790373954).
