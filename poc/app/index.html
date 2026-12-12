@@ -80,12 +80,12 @@
     </section>
   </main>
   <dialog id="manage" aria-labelledby="manage-title">
+    <h2 id="manage-title">ניהול רשימה</h2>
+    <div id="manage-sharing"></div>
     <form id="manage-form">
-      <h2 id="manage-title">ניהול רשימה</h2>
       <label for="manage-name">שם חדש לרשימה</label>
       <input id="manage-name" name="name" maxlength="100" required>
       <p id="manage-error" role="alert" hidden></p>
-      <button type="button" id="manage-cloud">שיתוף באמצעות גוגל</button>
       <div class="actions">
         <button class="primary" type="submit">שמירה</button>
         <button type="button" data-close="manage">ביטול</button>
@@ -95,32 +95,33 @@
   </dialog>
   <dialog id="cloud-dialog" aria-labelledby="cloud-title">
     <h2 id="cloud-title">Google Drive</h2>
-    <p id="cloud-account"></p>
-    <p>החיבור מזהה את החשבון ומאפשר גישה ב־Google Drive לגיליונות ששמרתם או בחרתם באפליקציה. בעת שמירה נשלחים פרטי הרשימה לגיליון בחשבון המחובר.</p>
-    <p id="cloud-status" role="status" hidden></p>
-    <p id="cloud-error" role="alert" hidden></p>
-    <div class="cloud-actions">
-      <button id="cloud-connect" type="button">התחברות ל־Google</button>
-      <button id="cloud-open" type="button" hidden>פתיחת רשימה משותפת</button>
-    </div>
-    <form id="cloud-share-form" class="cloud-form" hidden>
-      <label for="cloud-recipient">שם משתמש ב־Gmail</label>
-      <div class="gmail-address" dir="ltr">
-        <input id="cloud-recipient" name="recipient" type="text" inputmode="email"
-          autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64"
-          pattern="[A-Za-z0-9.]+" aria-describedby="gmail-domain" required>
-        <span id="gmail-domain">@gmail.com</span>
+    <section id="cloud-panel">
+      <p id="cloud-account"></p>
+      <p>החיבור מזהה את החשבון ומאפשר גישה ב־Google Drive לגיליונות ששמרתם או בחרתם באפליקציה. בעת שמירה נשלחים פרטי הרשימה לגיליון בחשבון המחובר.</p>
+      <p id="cloud-status" role="status" hidden></p>
+      <p id="cloud-error" role="alert" hidden></p>
+      <div class="cloud-actions">
+        <button id="cloud-connect" type="button">התחברות ל־Google</button>
+        <button id="cloud-open" type="button" hidden>פתיחת רשימה משותפת</button>
       </div>
-      <label for="cloud-role">הרשאה</label>
-      <select id="cloud-role" name="role">
-        <option value="reader">צופה</option>
-        <option value="writer">עורך</option>
-      </select>
-      <button class="primary" id="cloud-share" type="submit">שיתוף הרשימה</button>
-    </form>
-    <div class="actions">
+      <form id="cloud-share-form" class="cloud-form" hidden>
+        <label for="cloud-recipient">שם משתמש ב־Gmail</label>
+        <div class="gmail-address" dir="ltr">
+          <input id="cloud-recipient" name="recipient" type="text" inputmode="email"
+            autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64"
+            pattern="[A-Za-z0-9.]+" aria-describedby="gmail-domain" required>
+          <span id="gmail-domain">@gmail.com</span>
+        </div>
+        <label for="cloud-role">הרשאה</label>
+        <select id="cloud-role" name="role">
+          <option value="reader">צופה</option>
+          <option value="writer">עורך</option>
+        </select>
+        <button class="primary" id="cloud-share" type="submit">שיתוף הרשימה</button>
+      </form>
       <button id="cloud-save" type="button" hidden>שמירה ב־Google Drive</button>
-      <button id="manage-share-link" type="button" hidden>שיתוף קישור לרשימה</button>
+    </section>
+    <div class="actions">
       <button type="button" data-close="cloud-dialog">סגירה</button>
     </div>
   </dialog>

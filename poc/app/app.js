@@ -14,6 +14,7 @@ const duplicateDialog = byId('duplicate');
 const purchased = byId('purchased');
 const manageDialog = byId('manage');
 const cloudDialog = byId('cloud-dialog');
+const cloudPanel = byId('cloud-panel');
 const cloudShare = byId('cloud-share-form');
 const trashDialog = byId('confirm-trash');
 const deleteListDialog = byId('confirm-delete-list');
@@ -326,6 +327,7 @@ lock(byId('create'), async ({ name }) => {
 });
 
 function openManage(list) {
+  if (cloudBusy) return;
   managedList = list;
   byId('manage-name').value = list.name;
   const nameAllowed = list.owned_by_me && list.can_edit !== false;
@@ -333,8 +335,10 @@ function openManage(list) {
   byId('manage-form').querySelector('button[type="submit"], button:not([type])').hidden = !nameAllowed;
   byId('show-trash').hidden = Boolean(list.spreadsheet_id);
   showError('manage-error');
+  byId('manage-sharing').append(cloudPanel);
+  prepareCloudPanel(list);
   manageDialog.showModal();
-  (nameAllowed ? byId('manage-name') : byId('manage-cloud')).focus();
+  (nameAllowed ? byId('manage-name') : manageDialog.querySelector('[data-close]')).focus();
 }
 
 byId('all-lists').addEventListener('click', () => navigate(null));
@@ -575,28 +579,33 @@ function renderCloudDialog() {
       : 'כדי להשתמש ב־Drive, יש להתחבר לחשבון Google.';
   byId('cloud-open').hidden = !connected || Boolean(cloudList);
   byId('cloud-save').hidden = !connected || !cloudList?.owned_by_me || bound;
-  byId('manage-share-link').hidden = !bound;
   cloudShare.hidden = !cloudList?.owned_by_me || cloudList.can_share === false;
-  cloudDialog.setAttribute('aria-busy', String(cloudBusy));
-  for (const control of cloudDialog.querySelectorAll('button, input, select')) control.disabled = cloudBusy;
+  const dialog = cloudPanel.closest('dialog');
+  dialog.setAttribute('aria-busy', String(cloudBusy));
+  for (const control of dialog.querySelectorAll('button, input, select')) control.disabled = cloudBusy;
   byId('cloud-connect').disabled ||= connected;
   for (const control of cloudShare.elements) control.disabled ||= !connected;
 }
 
-function openCloud(list = null) {
-  if (cloudBusy) return;
+function prepareCloudPanel(list) {
   cloudList = list;
-  byId('cloud-title').textContent = list ? `שיתוף באמצעות גוגל · ${list.name}` : invitedFile() ? 'פתיחת רשימה משותפת' : 'Log In';
   showError('cloud-error');
   cloudStatus(list?.spreadsheet_id ? 'הרשימה שמורה ב־Google Drive.' : '');
   cloudShare.reset();
   renderCloudDialog();
-  cloudDialog.showModal();
   void cloud.prepareConnection().catch(() => {});
 }
 
+function openCloud() {
+  if (cloudBusy || manageDialog.open) return;
+  byId('cloud-title').textContent = invitedFile() ? 'פתיחת רשימה משותפת' : 'Log In';
+  cloudDialog.querySelector('.actions').before(cloudPanel);
+  prepareCloudPanel(null);
+  cloudDialog.showModal();
+}
+
 async function cloudAction(action) {
-  if (cloudBusy) return;
+  if (cloudBusy || (manageDialog.open && byId('manage-name').disabled)) return;
   cloudBusy = true;
   showError('cloud-error');
   cloudStatus('הפעולה מתבצעת…');
@@ -615,21 +624,16 @@ async function cloudAction(action) {
 async function refreshCloudSelection() {
   if (cloudList) {
     const snapshot = await reopen(db, cloudList.list_id, accountId());
-    if (snapshot) cloudList = snapshot.list;
-    else {
-      cloudList = null;
-      byId('cloud-title').textContent = 'Google Drive';
+    cloudList = snapshot?.list ?? null;
+    if (cloudList) {
+      managedList = cloudList;
+      byId('show-trash').hidden = Boolean(cloudList.spreadsheet_id);
     }
   }
   await refresh();
 }
 
 byId('cloud-settings').addEventListener('click', () => openCloud());
-byId('manage-cloud').addEventListener('click', () => {
-  if (cloudBusy) return;
-  manageDialog.close();
-  openCloud(managedList);
-});
 cloudDialog.addEventListener('cancel', (event) => {
   if (cloudBusy) event.preventDefault();
 });
@@ -637,7 +641,7 @@ byId('cloud-connect').addEventListener('click', () => void cloudAction(async () 
   await cloud.connect();
   activeCloudKey = undefined;
   await refreshCloudSelection();
-  if (invitedFile()) return openCloudList(invitedFile());
+  if (cloudDialog.open && invitedFile()) return openCloudList(invitedFile());
   if (!cloudList) return refreshSharedLists();
   return 'חשבון Google מחובר.';
 }));
@@ -665,9 +669,8 @@ async function openCloudList(fileId) {
 }
 
 byId('cloud-open').addEventListener('click', () => void cloudAction(() => openCloudList(invitedFile())));
-async function shareAppLink(title, spreadsheetId) {
+async function shareAppLink(title) {
   const url = new URL('./', location.href);
-  if (spreadsheetId) url.hash = 'invite=' + spreadsheetId;
   if (navigator.share) {
     try {
       await navigator.share({ title, url: url.href });
@@ -689,16 +692,6 @@ byId('share-app').addEventListener('click', async () => {
     showError('error', new Error('לא ניתן לשתף את הקישור. אפשר להעתיק את כתובת האפליקציה משורת הכתובת.'));
   }
 });
-byId('manage-share-link').addEventListener('click', async () => {
-  showError('cloud-error');
-  try {
-    const message = await shareAppLink(cloudList.name, cloudList.spreadsheet_id);
-    if (message) cloudStatus(message);
-  } catch {
-    showError('cloud-error', new Error('לא ניתן לשתף את הקישור לרשימה.'));
-  }
-});
-
 const recipientInput = byId('cloud-recipient');
 recipientInput.addEventListener('input', () => {
   recipientInput.value = recipientInput.value.replace(/@gmail\.com$/i, '');
@@ -728,7 +721,7 @@ async function start() {
       db,
       onChange: refreshFromEvent,
       onStatus: ({ listId, message, error }) => {
-        if (cloudDialog.open) renderCloudDialog();
+        if (cloudPanel.closest('dialog').open && !byId('manage-name').disabled) renderCloudDialog();
         if (listId !== current?.list.list_id) return;
         const notice = byId('cloud-notice');
         notice.textContent = message || (error ? cloudError(error).message : '');

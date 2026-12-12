@@ -208,4 +208,5 @@ html { overscroll-behavior-y: contain; }
 #cloud-settings { display: inline-flex; align-items: center; gap: .45rem; }
 .google-mark { inline-size: 1.15rem; block-size: 1.15rem; }
 #manage-form > .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#manage-sharing { margin-block-end: 1rem; }
 #manage-form > button { margin-block: .35rem; }
