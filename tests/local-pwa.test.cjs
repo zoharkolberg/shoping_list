@@ -382,6 +382,70 @@ test('list vocabulary remembers the category changed in an existing item', async
   assert.equal(items.filter((item) => item.notes === '').length, 1);
 });
 
+test('adding an item creates its department independently of vocabulary opt-in', async (t) => {
+  const { page } = await setup(t, 320);
+  page.setDefaultTimeout(5000);
+  await create(page);
+  const form = page.locator('#add');
+  const name = form.getByLabel('שם הפריט');
+  const remember = form.getByRole('checkbox', { name: 'הוספה לאוצר מילים' });
+  const category = form.locator('select[name="category_id"]');
+  const newName = form.locator('[name="new_category_name"]');
+  const fixtures = [
+    { product: 'חליטת זוטה', department: 'מדף חליטות', saveVocabulary: true },
+    { product: 'אבקה ירחית', department: 'מדף תערובות', saveVocabulary: false },
+  ];
+
+  for (const { product, department, saveVocabulary } of fixtures) {
+    await name.fill(product);
+    assert.equal(await remember.isChecked(), false);
+    if (saveVocabulary) await remember.check();
+    await form.locator('#options summary').click();
+    await category.selectOption({ label: 'הוספת מחלקה' });
+    await newName.fill(department);
+    await form.getByRole('button', { name: 'הוספה', exact: true }).click();
+    const group = page.locator('.group').filter({ has: page.getByRole('heading', { name: department, exact: true }) });
+    await group.getByRole('button', { name: 'עריכת ' + product, exact: true }).waitFor();
+    await newName.waitFor({ state: 'hidden' });
+    assert.equal(await newName.inputValue(), '');
+    assert.equal(await category.inputValue(), 'other');
+  }
+
+  const { categories, items } = await snapshot(page);
+  for (const { product, department } of fixtures) {
+    const savedCategory = categories.find(entry => entry.name === department);
+    const savedItem = items.find(entry => entry.name === product);
+    assert.equal(savedCategory.active, true);
+    assert.equal(savedItem.category_id, savedCategory.category_id);
+    assert.equal(savedItem.list_id, savedCategory.list_id);
+  }
+
+  await name.fill('אבקה ירחית');
+  await form.locator('#options summary').click();
+  await category.selectOption({ label: 'הוספת מחלקה' });
+  await newName.fill('מדף תערובות חלופי');
+  await form.getByRole('button', { name: 'הוספה', exact: true }).click();
+  const duplicate = page.getByRole('dialog', { name: 'פריט דומה ברשימה' });
+  await duplicate.waitFor();
+  assert.equal((await snapshot(page)).categories.some(entry => entry.name === 'מדף תערובות חלופי'), false);
+  await duplicate.getByRole('button', { name: /הגדלת כמות.*העברה ל־מדף תערובות חלופי/ }).click();
+  await duplicate.waitFor({ state: 'hidden' });
+  const updated = await snapshot(page);
+  const increased = updated.items.filter(entry => entry.name === 'אבקה ירחית');
+  assert.equal(increased.length, 1);
+  assert.equal(increased[0].quantity, 2);
+  assert.equal(increased[0].category_id, updated.categories.find(entry => entry.name === 'מדף תערובות חלופי').category_id);
+
+  await page.reload();
+  await page.getByRole('heading', { name: listName, exact: true }).waitFor();
+  await name.fill('חליטת זו');
+  await page.getByRole('group', { name: 'מדף חליטות', exact: true })
+    .getByRole('option', { name: 'חליטת זוטה', exact: true }).waitFor();
+  await name.fill('אבקה ירח');
+  await remember.waitFor();
+  assert.equal(await page.getByRole('option', { name: 'אבקה ירחית', exact: true }).count(), 0);
+});
+
 test('custom departments stay in one list and move their items on removal', async (t) => {
   const { page } = await setup(t, 320);
   page.setDefaultTimeout(5000);
