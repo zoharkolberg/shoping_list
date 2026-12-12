@@ -107,6 +107,10 @@
       </div>
       <form id="cloud-share-form" class="cloud-form" hidden>
         <h3>שיתוף</h3>
+        <div id="cloud-participants" hidden>
+          <p id="cloud-participants-status" role="status" hidden></p>
+          <ul id="cloud-participant-list" aria-label="משתמשים ששיתפתם איתם" hidden></ul>
+        </div>
         <label for="cloud-recipient">שם משתמש ב־Gmail</label>
         <div class="gmail-address" dir="ltr">
           <input id="cloud-recipient" name="recipient" type="text" inputmode="email"

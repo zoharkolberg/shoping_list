@@ -292,25 +292,52 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
     });
   }
 
-  function shareList(listId, recipient, role) {
+  function withSharedList(listId, action) {
     const current = needSession();
     return exclusive(listId, async () => {
       const accountId = currentAccount(current);
       const data = await cloudSnapshot(db, listId, accountId);
       const id = data?.list?.spreadsheet_id;
       if (!id) throw new SheetsError('unrelated');
+      return action(current, id, data.list);
+    });
+  }
+
+  function listParticipants(listId) {
+    return withSharedList(listId, async (current, id) => {
+      const { entries } = await current.sharing.inspect(id, listId);
+      currentAccount(current);
+      return entries.filter(entry => entry.controllable);
+    });
+  }
+
+  function removeParticipant(listId, participant) {
+    return withSharedList(listId, async (current, id) => {
+      const previous = current.pending.sharing;
+      if (previous) {
+        await current.sharing.reconcile();
+        if (previous.id === id && previous.action === 'remove' && previous.permissionId === participant.id) return;
+      }
+      await current.sharing.change(id, listId, 'remove', {
+        permissionId: participant.id, currentRole: participant.role,
+      });
+    });
+  }
+
+  function shareList(listId, recipient, role) {
+    return withSharedList(listId, async (current, id, list) => {
       if (current.pending.sharing) await current.sharing.reconcile();
       const email = recipient.trim();
       const desiredRole = role === 'editor' ? 'writer' : role === 'viewer' ? 'reader' : role;
       const { entries } = await current.sharing.inspect(id, listId);
       const existing = entries.find(entry => entry.email?.toLowerCase() === email.toLowerCase());
-      if (existing?.controllable && existing.role === desiredRole) return data.list;
+      if (existing?.controllable && existing.role === desiredRole) return list;
       if (existing?.controllable) {
         await current.sharing.change(id, listId, 'role', { permissionId: existing.id, currentRole: existing.role, role: desiredRole });
       } else {
         await current.sharing.change(id, listId, 'add', { email, role: desiredRole, notify: true });
       }
-      return data.list;
+      return list;
     });
   }
 
@@ -467,7 +494,7 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
 
   return {
     account, binding, connect, contactsEnabled, disconnect, enableContacts, searchContacts,
-    discoverShared, openShared, saveList, scheduleSync, setActiveList, shareList, syncList,
+    discoverShared, listParticipants, openShared, removeParticipant, saveList, scheduleSync, setActiveList, shareList, syncList,
     prepareConnection: () => loadIdentityLibrary(),
   };
 }

@@ -19,7 +19,7 @@ export function shoppingSharing(request, service, account, pending) {
     const pages = new Set();
     let pageToken;
     do {
-      const params = { fields: "nextPageToken,permissions(id,type,role,emailAddress,deleted,pendingOwner)", pageSize: "100" };
+      const params = { fields: "nextPageToken,permissions(id,type,role,displayName,emailAddress,deleted,pendingOwner)", pageSize: "100" };
       if (pageToken) params.pageToken = pageToken;
       const page = await request(endpoint(id, params));
       requirePermission(Array.isArray(page.permissions), "response");
@@ -49,6 +49,7 @@ export function shoppingSharing(request, service, account, pending) {
     const file = await ownerFile(id, listId);
     const entries = (await permissions(id)).map(permission => ({
       id: permission.id, role: permission.role, type: permission.type,
+      name: typeof permission.displayName === "string" ? permission.displayName.trim() : "",
       email: permission.type === "user" ? permission.emailAddress : undefined,
       controllable: controllable(permission),
     }));
