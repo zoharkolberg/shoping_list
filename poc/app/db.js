@@ -284,12 +284,38 @@ function changeList(db, listId, accountId, change, extraStores = []) {
   });
 }
 
+function requestedCategoryName(input) {
+  if (input.category_id !== 'new-category') return undefined;
+  const name = input.new_category_name?.trim();
+  if (!name || name.length > 100) throw new Error('יש להזין שם מחלקה באורך של עד 100 תווים.');
+  return name;
+}
+
+function addCategoryForItem(tx, list, rows, name, fields) {
+  const nameKey = value => value.normalize('NFKC').toLocaleLowerCase('he').trim().replace(/\s+/gu, ' ');
+  const normalized = nameKey(name);
+  if (rows.some(row => row.active && nameKey(row.name) === normalized)) {
+    throw new Error('כבר יש מחלקה בשם הזה.');
+  }
+  const category_id = crypto.randomUUID();
+  const category = { name, is_builtin: false, active: true };
+  tx.objectStore('categories').add({ ...category,
+    account_id: list.account_id, list_id: list.list_id, category_id,
+  });
+  enqueue(tx, list, 'ADD_CATEGORY', category_id, {}, category);
+  fields.category_id = category_id;
+  return { ...list, sequence: list.sequence + 1 };
+}
+
 export function addItem(db, listId, input, choice, accountId = ACCOUNT) {
   const fields = itemFields(input);
+  const categoryName = requestedCategoryName(input);
   const saveToVocabulary = input.save_to_vocabulary === true;
   return changeList(db, listId, accountId, (tx, read, done, list) => {
-    function write(previous, changes) {
-      writeItem(tx, list, previous, changes);
+    function write(previous, changes, rows) {
+      const latestList = categoryName ? addCategoryForItem(tx, list, rows, categoryName, fields) : list;
+      if (categoryName) changes.category_id = fields.category_id;
+      writeItem(tx, latestList, previous, changes);
       if (!saveToVocabulary) return;
       const { name, unit_id, category_id } = fields;
       const normalized_name = normalizeVocabularyName(name);
@@ -300,17 +326,17 @@ export function addItem(db, listId, input, choice, accountId = ACCOUNT) {
     }
 
     readCategories(tx, read, list, (rows) => {
-      if (!rows.some(row => row.category_id === fields.category_id && row.active)) {
+      if (!categoryName && !rows.some(row => row.category_id === fields.category_id && row.active)) {
         throw new Error('המחלקה אינה זמינה. בחרו מחלקה אחרת.');
       }
-      read(tx.objectStore('items').index('list').getAll(listKey(listId, list.account_id)), finish);
-    });
+      read(tx.objectStore('items').index('list').getAll(listKey(listId, list.account_id)), items => finish(items, rows));
+    }, Boolean(categoryName));
 
-    function finish(items) {
+    function finish(items, rows) {
       const matches = items.filter((item) => !item.deleted && item.unit_id === fields.unit_id &&
         item.notes === fields.notes && normalizeName(item.name) === normalizeName(fields.name));
       if (choice?.action === 'separate' || (!choice && matches.length === 0)) {
-        write(null, fields);
+        write(null, fields, rows);
         return;
       }
       const match = matches.find((item) => item.item_id === choice?.itemId);
@@ -325,7 +351,7 @@ export function addItem(db, listId, input, choice, accountId = ACCOUNT) {
       if (changes.quantity !== undefined && !Number.isFinite(changes.quantity)) {
         throw new Error('הכמות גדולה מדי.');
       }
-      write(match, changes);
+      write(match, changes, rows);
     }
   }, saveToVocabulary ? ['categories', 'list_vocabulary'] : ['categories']);
 }
@@ -347,25 +373,13 @@ export function setItemCompleted(db, listId, itemId, completed, accountId = ACCO
 
 export function updateItem(db, listId, itemId, input, original, accountId = ACCOUNT) {
   const fields = itemFields(input);
-  const creatingCategory = input.category_id === 'new-category';
-  const categoryName = creatingCategory ? input.new_category_name?.trim() : undefined;
-  if (creatingCategory && (!categoryName || categoryName.length > 100)) {
-    throw new Error('יש להזין שם מחלקה באורך של עד 100 תווים.');
-  }
+  const categoryName = requestedCategoryName(input);
   const vocabularyName = normalizeVocabularyName(original.name ?? '');
   return changeItem(db, listId, itemId, accountId, ({ tx, read, list, item }) => {
     readCategories(tx, read, list, (rows) => {
       let latestList = list;
-      if (creatingCategory) {
-        const nameKey = categoryName.normalize('NFKC').toLocaleLowerCase('he').replace(/\s+/gu, ' ');
-        if (rows.some(row => row.active && row.name.normalize('NFKC').toLocaleLowerCase('he')
-          .trim().replace(/\s+/gu, ' ') === nameKey)) throw new Error('כבר יש מחלקה בשם הזה.');
-        const category_id = crypto.randomUUID();
-        const category = { name: categoryName, is_builtin: false, active: true };
-        tx.objectStore('categories').add({ ...category, account_id: list.account_id, list_id: listId, category_id });
-        enqueue(tx, list, 'ADD_CATEGORY', category_id, {}, category);
-        latestList = { ...list, sequence: list.sequence + 1 };
-        fields.category_id = category_id;
+      if (categoryName) {
+        latestList = addCategoryForItem(tx, list, rows, categoryName, fields);
       } else if (!rows.some(row => row.category_id === fields.category_id && row.active)) {
         throw new Error('המחלקה אינה זמינה. בחרו מחלקה אחרת.');
       }
@@ -385,7 +399,7 @@ export function updateItem(db, listId, itemId, input, original, accountId = ACCO
           vocabulary.put({ ...entry, default_category_id: changes.category_id });
         }
       });
-    }, creatingCategory);
+    }, Boolean(categoryName));
   }, ['categories', 'list_vocabulary']);
 }
 

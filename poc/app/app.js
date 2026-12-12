@@ -51,7 +51,7 @@ function element(tag, text) {
   return node;
 }
 
-function addFields(container, canCreateCategory = false) {
+function addFields(container) {
   const quantity = document.createElement('input');
   Object.assign(quantity, {
     name: 'quantity', type: 'number', step: 'any', inputMode: 'decimal',
@@ -70,7 +70,7 @@ function addFields(container, canCreateCategory = false) {
   Object.assign(newCategory, { name: 'new_category_name', type: 'text', maxLength: 100 });
   for (const [label, input] of [
     ['כמות', quantity], ['יחידה', select('unit_id', units)], ['מחלקה', category],
-    ...(canCreateCategory ? [['שם חדש', newCategory]] : []), ['הערות', notes],
+    ['שם חדש', newCategory], ['הערות', notes],
   ]) {
     const wrapper = element('label', label);
     wrapper.classList.toggle('wide-field', ['category_id', 'new_category_name', 'notes'].includes(input.name));
@@ -81,11 +81,12 @@ function addFields(container, canCreateCategory = false) {
 }
 
 addFields(byId('add-fields'));
-addFields(byId('edit-fields'), true);
+addFields(byId('edit-fields'));
 let addCategories = new Map();
 const addCategorySelect = addForm.elements.namedItem('category_id');
 const editCategorySelect = editForm.elements.namedItem('category_id');
-const newCategoryInput = editForm.elements.namedItem('new_category_name');
+const addCategoryName = addForm.elements.namedItem('new_category_name');
+const editCategoryName = editForm.elements.namedItem('new_category_name');
 const newCategoryOption = 'new-category';
 const setProductChoices = attachProductPicker(addForm);
 
@@ -106,18 +107,20 @@ function setCategoryOptions(select, choices, selected, allowCreation = false) {
   const options = Array.from(choices, ([id, name]) => new Option(name, id, id === 'other'));
   if (allowCreation) options.push(new Option('הוספת מחלקה', newCategoryOption));
   select.replaceChildren(...options);
-  if (choices.has(selected)) select.value = selected;
+  if (choices.has(selected) || (allowCreation && selected === newCategoryOption)) select.value = selected;
   else if (choices.has('other')) select.value = 'other';
 }
 
-function updateNewCategoryField(focus = false) {
-  const creating = editCategorySelect.value === newCategoryOption;
-  newCategoryInput.parentElement.hidden = !creating;
-  newCategoryInput.required = creating;
-  if (creating && focus) newCategoryInput.focus();
+function updateNewCategoryField(select, input, focus = false) {
+  const creating = select.value === newCategoryOption;
+  input.parentElement.hidden = !creating;
+  input.required = creating;
+  if (creating && focus) input.focus();
 }
 
-editCategorySelect.addEventListener('change', () => updateNewCategoryField(true));
+addCategorySelect.addEventListener('change', () => updateNewCategoryField(addCategorySelect, addCategoryName, true));
+editCategorySelect.addEventListener('change', () => updateNewCategoryField(editCategorySelect, editCategoryName, true));
+addCategoryName.addEventListener('invalid', () => { byId('options').open = true; });
 
 function showError(id, error) {
   const node = byId(id);
@@ -133,8 +136,8 @@ function openEdit(item) {
     editForm.elements.namedItem(field).value = item[field];
   }
   setCategoryOptions(editCategorySelect, addCategories, item.category_id, true);
-  newCategoryInput.value = '';
-  updateNewCategoryField();
+  editCategoryName.value = '';
+  updateNewCategoryField(editCategorySelect, editCategoryName);
   showError('edit-error');
   editDialog.showModal();
   byId('edit-name').focus();
@@ -267,7 +270,7 @@ function renderList(snapshot) {
   const nextCategories = categoryChoices(snapshot.categories);
   if (changedList || nextCategories.size !== addCategories.size ||
       [...nextCategories].some(([id, name]) => addCategories.get(id) !== name)) {
-    setCategoryOptions(addCategorySelect, nextCategories, changedList ? 'other' : addCategorySelect.value);
+    setCategoryOptions(addCategorySelect, nextCategories, changedList ? 'other' : addCategorySelect.value, true);
   }
   addCategories = nextCategories;
   const listId = current.list.list_id;
@@ -504,6 +507,9 @@ function showMatches(matches) {
     const verb = item.completed ? 'החזרה לרשימה' : 'הגדלת כמות';
     const button = element('button', verb + ' · ' + item.name + ' (' + item.quantity + ' ' +
       units[item.unit_id] + ', ' + (addCategories.get(item.category_id) ?? addCategories.get('other')) + ')');
+    if (duplicateInput.category_id === newCategoryOption) {
+      button.append(' · העברה ל־' + duplicateInput.new_category_name.trim());
+    }
     button.type = 'button';
     button.addEventListener('click', () => chooseDuplicate({ action, itemId: item.item_id }));
     return button;
@@ -512,6 +518,7 @@ function showMatches(matches) {
 
 function clearAdd() {
   addForm.reset();
+  updateNewCategoryField(addCategorySelect, addCategoryName);
   byId('options').open = false;
 }
 

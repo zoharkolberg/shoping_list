@@ -484,11 +484,20 @@ test('automatically saves an open list and syncs editor department changes in th
   await edit.locator('[name=new_category_name]').fill('מדף לדוגמה');
   await edit.getByRole('button', { name: 'שמירה' }).click();
   await expect(editor.page.locator('#active').getByRole('heading', { name: 'מדף לדוגמה' })).toBeVisible();
+  await editor.page.locator('#add-name').fill('מוצר דמה נוסף');
+  await editor.page.locator('#options summary').click();
+  const add = editor.page.locator('#add');
+  await add.getByLabel('מחלקה').selectOption({ label: 'הוספת מחלקה' });
+  await add.getByLabel('שם חדש').fill('מדף נוסף');
+  await add.getByRole('button', { name: 'הוספה', exact: true }).click();
+  await expect(editor.page.locator('#active').getByRole('heading', { name: 'מדף נוסף' })).toBeVisible();
   assert.equal(file.values.Categories.some(row => row[1] === 'מדף לדוגמה'), false);
   await editor.context.setOffline(false);
   await pullToRefresh(editor.page);
   const category = file.values.Categories.find(row => row[1] === 'מדף לדוגמה');
   assert.equal(file.values.Items[1][4], category[0]);
+  const addedCategory = file.values.Categories.find(row => row[1] === 'מדף נוסף');
+  assert.equal(file.values.Items.find(row => row[1] === 'מוצר דמה נוסף')[4], addedCategory[0]);
   await pullToRefresh(owner.page);
   await expect(owner.page.locator('#active').getByRole('heading', { name: 'מדף לדוגמה' })).toBeVisible();
 
