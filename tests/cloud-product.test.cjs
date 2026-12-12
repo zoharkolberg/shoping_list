@@ -231,13 +231,25 @@ async function closeCloud(page) {
 }
 
 async function share(page, role) {
-  await page.locator('#cloud-share').click();
   await page.locator('#cloud-recipient').fill('b@gmail.com');
   await expect(page.locator('#cloud-recipient')).toHaveValue('b');
   await page.locator('#cloud-role').selectOption(role);
   await page.locator('#cloud-share-form button[type=submit]').click();
   await expect(page.locator('#cloud-status')).toHaveText('הרשימה שותפה.');
   await expect(page.locator('#cloud-error')).toBeHidden();
+}
+
+async function pullToRefresh(page) {
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    for (const [type, clientY] of [['touchstart', 60], ['touchend', 170]]) {
+      const point = new Touch({ identifier: 0, target: document.body, clientX: 40, clientY });
+      document.body.dispatchEvent(new TouchEvent(type, {
+        bubbles: true, touches: type === 'touchstart' ? [point] : [], changedTouches: [point],
+      }));
+    }
+  });
+  await expect(page.locator('#refresh-status')).toHaveText('הרשימות רועננו.');
 }
 
 async function changeQuantity(page, quantity) {
@@ -271,7 +283,7 @@ test('a lost Drive create response blocks a blank spreadsheet after reload', asy
   await connect();
   await page.locator('#cloud-save').click();
   await expect(page.locator('#cloud-error')).toBeVisible();
-  await expect(page.locator('#cloud-share')).toBeHidden();
+  await expect(page.locator('#manage-share-link')).toBeHidden();
   assert.equal(driveCreates(cloud.calls).length, 1);
   assert.equal(created.meta.appProperties.initialization_status, 'initializing');
   assert.deepEqual(created.values, {});
@@ -295,7 +307,7 @@ test('a lost response after the first Sheets write recovers the same file after 
   await manageCloud(page);
   await connect();
   await page.locator('#cloud-save').click();
-  await expect(page.locator('#cloud-share')).toBeVisible();
+  await expect(page.locator('#manage-share-link')).toBeVisible();
   assert.equal(driveCreates(cloud.calls).length, 1);
   assert.equal(created.meta.appProperties.initialization_status, 'ready');
 });
@@ -311,44 +323,22 @@ test('two isolated Google profiles share and edit one Drive list with synthetic 
   await createList(owner.page);
   await manageCloud(owner.page);
   await owner.connect();
-  await owner.page.locator('#cloud-save').click();
-  await expect(owner.page.locator('#cloud-share')).toBeVisible();
+  await expect(owner.page.locator('#cloud-connect')).toBeDisabled();
+  await expect(owner.page.locator('#connect-contacts')).toHaveCount(0);
+  assert.ok(!(await owner.page.evaluate(() => window.requestedScope)).includes('contacts'));
+  await share(owner.page, 'reader');
   const [created] = cloud.files.values();
   assert.equal(created.meta.writersCanShare, false);
   assert.equal(created.values.Items[1][1], itemName);
   assert.equal(created.meta.appProperties.list_id, created.values.Metadata.find(row => row[0] === 'list_id')[1]);
-  assert.ok(!(await owner.page.evaluate(() => window.requestedScope)).includes('contacts'));
-  await owner.page.locator('#cloud-share').click();
-  const contactsScope = 'openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/contacts.readonly';
-  async function approveContacts(sub) {
-    await owner.page.locator('#connect-contacts').click();
-    await owner.page.waitForFunction(() => typeof window.deliverToken === 'function');
-    await owner.page.evaluate(([access_token, scope]) => {
-      const callback = window.deliverToken;
-      delete window.deliverToken;
-      callback({ access_token, scope, expires_in: 3600 });
-    }, [sub, contactsScope]);
-  }
-  await approveContacts('B');
-  await expect(owner.page.locator('#contacts-status')).toContainText('אותו חשבון');
   assert.deepEqual(owner.contactsQueries, []);
-  await approveContacts('A');
-  await expect(owner.page.locator('#contacts-status')).toContainText('לפחות שתי אותיות');
-  await owner.page.locator('#cloud-recipient').fill('חבר לדוגמה');
-  await owner.page.getByRole('button', { name: 'חבר לדוגמה · b@gmail.com' }).click();
-  await expect(owner.page.locator('#cloud-recipient')).toHaveValue('b');
-  assert.deepEqual(owner.contactsQueries, ['', 'חבר לדוגמה']);
-  await owner.page.locator('#cloud-share-form button[type=submit]').click();
-  await expect(owner.page.locator('#cloud-status')).toHaveText('הרשימה שותפה.');
   await owner.page.evaluate(() => {
     navigator.share = async ({ url }) => { window.sharedAppUrl = url; };
   });
-  await closeCloud(owner.page);
-  await owner.page.locator('#manage-list').click();
   await owner.page.locator('#manage-share-link').click();
   const invite = await owner.page.evaluate(() => window.sharedAppUrl);
   assert.equal(invite, app + '#invite=' + created.id);
-  await owner.page.locator('[data-close=manage]').click();
+  await closeCloud(owner.page);
   await changeQuantity(owner.page, 2);
   await expect.poll(() => created.values.Items[1][2]).toBe(2);
 
@@ -381,15 +371,13 @@ test('two isolated Google profiles share and edit one Drive list with synthetic 
   await share(owner.page, 'writer');
   await manageCloud(invited.page);
   await expect(invited.page.locator('#cloud-share')).toBeHidden();
-  await invited.page.locator('#cloud-sync').click();
-  await expect(invited.page.locator('#cloud-status')).toContainText('סנכרון');
   await closeCloud(invited.page);
+  await pullToRefresh(invited.page);
   await changeQuantity(invited.page, 3);
   await expect.poll(() => created.values.Items[1][2]).toBe(3);
 
-  await owner.page.locator('#cloud-sync').click();
-  await expect(owner.page.locator('#cloud-status')).toContainText('סנכרון');
   await closeCloud(owner.page);
+  await pullToRefresh(owner.page);
   await expect(owner.page.getByRole('button', { name: 'עריכת ' + itemName })).toContainText('3');
 
   await invited.context.setOffline(true);
@@ -403,8 +391,8 @@ test('two isolated Google profiles share and edit one Drive list with synthetic 
   await expect(invited.page.getByRole('button', { name: 'עריכת ' + itemName })).toContainText('4');
   await manageCloud(invited.page);
   await invited.connect();
-  await invited.page.locator('#cloud-sync').click();
-  await expect(invited.page.locator('#cloud-status')).toContainText('סנכרון');
+  await closeCloud(invited.page);
+  await pullToRefresh(invited.page);
   await expect.poll(() => created.values.Items[1][2]).toBe(4);
 
   assert.equal(driveCreates(cloud.calls).length, 1);
