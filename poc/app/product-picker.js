@@ -14,8 +14,7 @@ function matchRank(product, query) {
 
 function prepareProducts(entries) {
   return entries
-    .filter((product) => Object.hasOwn(categories, product.default_category_id) &&
-      Object.hasOwn(units, product.default_unit_id))
+    .filter((product) => Object.hasOwn(units, product.default_unit_id))
     .map((product) => ({
       ...product,
       normalizedName: normalize(product.name),
@@ -33,14 +32,20 @@ export function attachProductPicker(form) {
   const overrides = new Set();
   let catalog = [];
   let vocabulary = [];
+  let listCategories = new Map(Object.entries(categories));
   let products = [];
   let options = [];
   let activeIndex = -1;
 
+  function categoryFor(product) {
+    return listCategories.has(product?.default_category_id) ? product.default_category_id : 'other';
+  }
+
   function applyDefaults(product) {
     for (const [field, fallback] of Object.entries(defaults)) {
       if (!overrides.has(field)) {
-        form.elements.namedItem(field).value = product?.['default_' + field] ?? fallback;
+        form.elements.namedItem(field).value = field === 'category_id'
+          ? categoryFor(product) : product?.['default_' + field] ?? fallback;
       }
     }
   }
@@ -76,8 +81,8 @@ export function attachProductPicker(form) {
       .filter(({ rank }) => Number.isFinite(rank))
       .sort((a, b) => a.rank - b.rank || collator.compare(a.product.name, b.product.name))
       .slice(0, limit);
-    for (const [category, title] of Object.entries(categories)) {
-      const groupMatches = matches.filter(({ product }) => product.default_category_id === category);
+    for (const [category, title] of listCategories) {
+      const groupMatches = matches.filter(({ product }) => categoryFor(product) === category);
       if (!groupMatches.length) continue;
       const group = document.createElement('div');
       group.setAttribute('role', 'group');
@@ -193,8 +198,12 @@ export function attachProductPicker(form) {
     })
     .catch(() => { error.hidden = false; });
 
-  return (entries) => {
+  return (entries, activeCategories) => {
+    const categoryChanged = activeCategories.size !== listCategories.size ||
+      [...activeCategories].some(([id, title]) => listCategories.get(id) !== title);
     vocabulary = prepareProducts(entries);
+    listCategories = activeCategories;
     updateProducts();
+    if (categoryChanged && !menu.hidden) showMenu();
   };
 }

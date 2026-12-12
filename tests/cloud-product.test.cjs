@@ -98,7 +98,7 @@ function syntheticCloud() {
       return reply(describe(file));
     }
 
-    const [resource, operation] = url.pathname.split('/').slice(3);
+    const [resource, operation, range] = url.pathname.split('/').slice(3);
     const [id, action] = resource.split(':');
     const file = files.get(id);
     const role = access(file);
@@ -133,7 +133,8 @@ function syntheticCloud() {
       return reply({});
     }
     if (url.pathname.endsWith(':append')) {
-      file.values.Items.push(...body.values);
+      const tab = range.split('!')[0];
+      file.values[tab].push(...body.values);
       return reply({});
     }
     return reply({
@@ -279,10 +280,8 @@ test('a lost Drive create response blocks a blank spreadsheet after reload', asy
   const { page, connect } = await cloud.profile(t, 'A');
   await createList(page);
   await manageCloud(page);
-  await connect();
-
   cloud.hooks.abortAfterCreate = true;
-  await page.locator('#cloud-save').click();
+  await connect();
   await expect(page.locator('#cloud-error')).toBeVisible();
   assert.equal(driveCreates(cloud.calls).length, 1);
   const [created] = cloud.files.values();
@@ -291,7 +290,6 @@ test('a lost Drive create response blocks a blank spreadsheet after reload', asy
   await page.reload();
   await manageCloud(page);
   await connect();
-  await page.locator('#cloud-save').click();
   await expect(page.locator('#cloud-error')).toBeVisible();
   await expect(page.locator('#cloud-save')).toBeVisible();
   assert.equal(driveCreates(cloud.calls).length, 1);
@@ -304,10 +302,8 @@ test('a lost response after the first Sheets write recovers the same file after 
   const { page, connect } = await cloud.profile(t, 'A');
   await createList(page);
   await manageCloud(page);
-  await connect();
-
   cloud.hooks.abortAfterValues = true;
-  await page.locator('#cloud-save').click();
+  await connect();
   await expect(page.locator('#cloud-error')).toBeVisible();
   const [created] = cloud.files.values();
   assert.equal(created.values.Items[1][1], itemName);
@@ -316,7 +312,6 @@ test('a lost response after the first Sheets write recovers the same file after 
   await page.reload();
   await manageCloud(page);
   await connect();
-  await page.locator('#cloud-save').click();
   await expect(page.locator('#cloud-status')).toHaveText('הרשימה שמורה ב־Google Drive.');
   assert.equal(driveCreates(cloud.calls).length, 1);
   assert.equal(created.meta.appProperties.initialization_status, 'ready');
@@ -420,7 +415,6 @@ test('list management shows direct participants and verifies targeted revocation
   await createList(page);
   await manageCloud(page);
   await owner.connect();
-  await page.locator('#cloud-save').click();
   await expect(page.locator('#cloud-participants-status')).toHaveText('אין משתמשים שהרשימה שותפה איתם ישירות.');
   await share(page, 'reader');
   await expect(page.locator('#cloud-participant-list bdi')).toHaveText('b@gmail.com');
@@ -461,4 +455,51 @@ test('list management shows direct participants and verifies targeted revocation
   await expect(page.locator('#cloud-status')).toHaveText('השיתוף בוטל.');
   await expect(page.locator('#cloud-participants-status')).toHaveText('אין משתמשים שהרשימה שותפה איתם ישירות.');
   assert.deepEqual(file.permissions.map(({ id }) => id), ['owner', 'group']);
+});
+
+test('automatically saves an open list and syncs editor department changes in the same Drive file', async t => {
+  const cloud = syntheticCloud();
+  const owner = await cloud.profile(t, 'A');
+  const editor = await cloud.profile(t, 'B');
+  await owner.page.locator('#cloud-settings').click();
+  await owner.connect();
+  await closeCloud(owner.page);
+  await createList(owner.page);
+  await expect.poll(() => [...cloud.files.values()][0]?.meta.appProperties.initialization_status).toBe('ready');
+  const [file] = cloud.files.values();
+  await expect.poll(() => file.values.Items[1]?.[1]).toBe(itemName);
+  await manageCloud(owner.page);
+  await share(owner.page, 'writer');
+  await closeCloud(owner.page);
+
+  editor.authorizeFile(file.id);
+  await editor.page.locator('#cloud-settings').click();
+  await editor.connect();
+  await closeCloud(editor.page);
+  await editor.page.getByRole('button', { name: 'פתיחת ' + listName }).click();
+  await editor.context.setOffline(true);
+  await editor.page.getByRole('button', { name: 'עריכת ' + itemName }).click();
+  const edit = editor.page.locator('#edit');
+  await edit.getByLabel('מחלקה').selectOption({ label: 'הוספת מחלקה' });
+  await edit.locator('[name=new_category_name]').fill('מדף לדוגמה');
+  await edit.getByRole('button', { name: 'שמירה' }).click();
+  await expect(editor.page.locator('#active').getByRole('heading', { name: 'מדף לדוגמה' })).toBeVisible();
+  assert.equal(file.values.Categories.some(row => row[1] === 'מדף לדוגמה'), false);
+  await editor.context.setOffline(false);
+  await pullToRefresh(editor.page);
+  const category = file.values.Categories.find(row => row[1] === 'מדף לדוגמה');
+  assert.equal(file.values.Items[1][4], category[0]);
+  await pullToRefresh(owner.page);
+  await expect(owner.page.locator('#active').getByRole('heading', { name: 'מדף לדוגמה' })).toBeVisible();
+
+  await manageCloud(owner.page);
+  await owner.page.locator('#show-category-management').click();
+  await owner.page.locator('#remove-category-source').selectOption(category[0]);
+  await owner.page.locator('#remove-category-destination').selectOption('bakery');
+  await owner.page.getByRole('button', { name: 'העברה והסרה' }).click();
+  await expect.poll(() => file.values.Items[1][4]).toBe('bakery');
+  assert.equal(category[3], false);
+  assert.equal(driveCreates(cloud.calls).length, 1);
+  await pullToRefresh(editor.page);
+  await expect(editor.page.locator('#active').getByRole('heading', { name: 'לחמים ומאפים' })).toBeVisible();
 });

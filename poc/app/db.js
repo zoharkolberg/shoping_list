@@ -94,6 +94,17 @@ function builtInCategories(accountId, listId) {
   }));
 }
 
+function readCategories(tx, read, list, callback, persistDefaults = false) {
+  const store = tx.objectStore('categories');
+  read(store.index('list').getAll(listKey(list.list_id, list.account_id)), (rows) => {
+    if (!rows.length && !list.spreadsheet_id) {
+      rows = builtInCategories(list.account_id, list.list_id);
+      if (persistDefaults) for (const row of rows) store.add(row);
+    }
+    callback(rows);
+  });
+}
+
 function normalizeVocabularyName(name) {
   return normalizeName(name.replace(/\p{M}/gu, '')) || normalizeName(name);
 }
@@ -130,14 +141,15 @@ export function browseLists(db, accountId = ACCOUNT) {
 }
 
 export function reopen(db, listId, accountId = ACCOUNT) {
-  return transact(db, ['lists', 'items', 'list_vocabulary'], 'readonly', (tx, read, done) => {
+  return transact(db, ['lists', 'items', 'categories', 'list_vocabulary'], 'readonly', (tx, read, done) => {
     readList(tx, read, listId, accountId, (list) => {
       if (!list || list.trashed_at || list.cloud_blocked) {
         done(null);
         return;
       }
       const key = listKey(listId, list.account_id);
-      const snapshot = { list, items: [], vocabulary: [] };
+      const snapshot = { list, items: [], categories: [], vocabulary: [] };
+      readCategories(tx, read, list, (rows) => { snapshot.categories = rows; });
       read(tx.objectStore('items').index('list').getAll(key), (items) => {
         snapshot.items = items;
       });
@@ -287,7 +299,14 @@ export function addItem(db, listId, input, choice, accountId = ACCOUNT) {
       });
     }
 
-    read(tx.objectStore('items').index('list').getAll(listKey(listId, list.account_id)), (items) => {
+    readCategories(tx, read, list, (rows) => {
+      if (!rows.some(row => row.category_id === fields.category_id && row.active)) {
+        throw new Error('המחלקה אינה זמינה. בחרו מחלקה אחרת.');
+      }
+      read(tx.objectStore('items').index('list').getAll(listKey(listId, list.account_id)), finish);
+    });
+
+    function finish(items) {
       const matches = items.filter((item) => !item.deleted && item.unit_id === fields.unit_id &&
         item.notes === fields.notes && normalizeName(item.name) === normalizeName(fields.name));
       if (choice?.action === 'separate' || (!choice && matches.length === 0)) {
@@ -307,8 +326,8 @@ export function addItem(db, listId, input, choice, accountId = ACCOUNT) {
         throw new Error('הכמות גדולה מדי.');
       }
       write(match, changes);
-    });
-  }, saveToVocabulary ? ['list_vocabulary'] : []);
+    }
+  }, saveToVocabulary ? ['categories', 'list_vocabulary'] : ['categories']);
 }
 
 function changeItem(db, listId, itemId, accountId, change, extraStores) {
@@ -328,28 +347,77 @@ export function setItemCompleted(db, listId, itemId, completed, accountId = ACCO
 
 export function updateItem(db, listId, itemId, input, original, accountId = ACCOUNT) {
   const fields = itemFields(input);
-  const changes = Object.fromEntries(
-    Object.entries(fields).filter(([key, value]) => value !== original[key]),
-  );
-  if ('quantity' in changes || 'unit_id' in changes) {
-    changes.quantity = fields.quantity;
-    changes.unit_id = fields.unit_id;
+  const creatingCategory = input.category_id === 'new-category';
+  const categoryName = creatingCategory ? input.new_category_name?.trim() : undefined;
+  if (creatingCategory && (!categoryName || categoryName.length > 100)) {
+    throw new Error('יש להזין שם מחלקה באורך של עד 100 תווים.');
   }
   const vocabularyName = normalizeVocabularyName(original.name ?? '');
-  const updateVocabulary = 'category_id' in changes &&
-    normalizeVocabularyName(fields.name) === vocabularyName;
   return changeItem(db, listId, itemId, accountId, ({ tx, read, list, item }) => {
-    if (!Object.keys(changes).length) return;
-    writeItem(tx, list, item, changes);
-    if (!updateVocabulary || normalizeVocabularyName(item.name) !== vocabularyName) return;
-
-    const vocabulary = tx.objectStore('list_vocabulary');
-    read(vocabulary.get([...listKey(listId, list.account_id), vocabularyName]), (entry) => {
-      if (entry && entry.default_category_id !== changes.category_id) {
-        vocabulary.put({ ...entry, default_category_id: changes.category_id });
+    readCategories(tx, read, list, (rows) => {
+      let latestList = list;
+      if (creatingCategory) {
+        const nameKey = categoryName.normalize('NFKC').toLocaleLowerCase('he').replace(/\s+/gu, ' ');
+        if (rows.some(row => row.active && row.name.normalize('NFKC').toLocaleLowerCase('he')
+          .trim().replace(/\s+/gu, ' ') === nameKey)) throw new Error('כבר יש מחלקה בשם הזה.');
+        const category_id = crypto.randomUUID();
+        const category = { name: categoryName, is_builtin: false, active: true };
+        tx.objectStore('categories').add({ ...category, account_id: list.account_id, list_id: listId, category_id });
+        enqueue(tx, list, 'ADD_CATEGORY', category_id, {}, category);
+        latestList = { ...list, sequence: list.sequence + 1 };
+        fields.category_id = category_id;
+      } else if (!rows.some(row => row.category_id === fields.category_id && row.active)) {
+        throw new Error('המחלקה אינה זמינה. בחרו מחלקה אחרת.');
       }
-    });
-  }, updateVocabulary ? ['list_vocabulary'] : []);
+      const changes = Object.fromEntries(Object.entries(fields).filter(([key, value]) => value !== original[key]));
+      if ('quantity' in changes || 'unit_id' in changes) {
+        changes.quantity = fields.quantity;
+        changes.unit_id = fields.unit_id;
+      }
+      if (!Object.keys(changes).length) return;
+      writeItem(tx, latestList, item, changes);
+      if (!('category_id' in changes) || normalizeVocabularyName(fields.name) !== vocabularyName ||
+          normalizeVocabularyName(item.name) !== vocabularyName) return;
+
+      const vocabulary = tx.objectStore('list_vocabulary');
+      read(vocabulary.get([...listKey(listId, list.account_id), vocabularyName]), (entry) => {
+        if (entry && entry.default_category_id !== changes.category_id) {
+          vocabulary.put({ ...entry, default_category_id: changes.category_id });
+        }
+      });
+    }, creatingCategory);
+  }, ['categories', 'list_vocabulary']);
+}
+
+export function removeCategory(db, listId, sourceId, destinationId, accountId = ACCOUNT) {
+  return changeList(db, listId, accountId, (tx, read, done, list) => {
+    readCategories(tx, read, list, (rows) => {
+      const source = rows.find(row => row.category_id === sourceId && row.active);
+      const destination = rows.find(row => row.category_id === destinationId && row.active);
+      if (!source || sourceId === 'other' || !destination || source === destination) {
+        throw new Error('בחרו מחלקה פעילה אחרת שאליה יועברו הפריטים.');
+      }
+      const key = listKey(listId, list.account_id);
+      const items = tx.objectStore('items');
+      const updated_at = new Date().toISOString();
+      read(items.index('list').getAll(key), (entries) => {
+        const moved = entries.filter(item => !item.deleted && item.category_id === sourceId);
+        for (const item of moved) items.put({ ...item, category_id: destinationId, updated_at });
+        tx.objectStore('categories').put({ ...source, active: false });
+        enqueue(tx, list, 'REMOVE_CATEGORY', sourceId, { active: true }, {
+          active: false, destination_id: destinationId, item_ids: moved.map(item => item.item_id), updated_at,
+        });
+      });
+      const vocabulary = tx.objectStore('list_vocabulary');
+      read(vocabulary.index('list').getAll(key), (entries) => {
+        for (const entry of entries) {
+          if (entry.default_category_id === sourceId) {
+            vocabulary.put({ ...entry, default_category_id: destinationId });
+          }
+        }
+      });
+    }, true);
+  }, ['categories', 'list_vocabulary']);
 }
 
 export function removeItem(db, listId, itemId, accountId = ACCOUNT) {
@@ -496,13 +564,28 @@ function cloudListRecord(local, remote) {
   };
 }
 
-function overlayCloudItems(remote, localItems, operations) {
+function overlayCloudRows(remote, localItems, operations) {
   const items = new Map(remote.items.map((item) => [item.item_id, item]));
+  const categories = new Map(remote.categories.map((category) => [category.category_id, category]));
   const local = new Map(localItems.map((item) => [item.item_id, item]));
   for (const operation of operations) {
     if (!activeOperations.has(operation.status)) continue;
     const { target, changes } = operation;
-    if (operation.type === 'RESET_COMPLETED') {
+    if (operation.type === 'ADD_CATEGORY') {
+      if (!categories.has(target)) categories.set(target, {
+        ...changes, account_id: remote.list.account_id, list_id: remote.list.list_id, category_id: target,
+      });
+    } else if (operation.type === 'REMOVE_CATEGORY') {
+      const category = categories.get(target);
+      if (!category?.active) continue;
+      const destination = categories.get(changes.destination_id)?.active ? changes.destination_id : 'other';
+      categories.set(target, { ...category, active: false });
+      for (const [id, item] of items) {
+        if (!item.deleted && item.category_id === target) {
+          items.set(id, { ...item, category_id: destination, updated_at: changes.updated_at });
+        }
+      }
+    } else if (operation.type === 'RESET_COMPLETED') {
       for (const id of changes.item_ids) {
         const item = items.get(id) ?? local.get(id);
         if (item && !item.deleted) {
@@ -518,7 +601,7 @@ function overlayCloudItems(remote, localItems, operations) {
       }
     }
   }
-  return items;
+  return { items, categories };
 }
 
 function writeCloudRows(tx, local, remote, operations, done) {
@@ -528,24 +611,23 @@ function writeCloudRows(tx, local, remote, operations, done) {
   if (pendingName) next.name = pendingName.changes.name;
 
   const items = tx.objectStore('items');
-  const merged = overlayCloudItems(remote, local?.items ?? [], operations);
+  const merged = overlayCloudRows(remote, local?.items ?? [], operations);
   for (const row of local?.items ?? []) {
-    if (row.account_id !== next.account_id || !merged.has(row.item_id)) {
+    if (row.account_id !== next.account_id || !merged.items.has(row.item_id)) {
       items.delete([row.account_id, row.list_id, row.item_id]);
     }
   }
-  for (const item of merged.values()) {
+  for (const item of merged.items.values()) {
     items.put({ ...item, account_id: next.account_id });
   }
 
   const categoryStore = tx.objectStore('categories');
-  const remoteCategories = new Set(remote.categories.map((row) => row.category_id));
   for (const row of local?.categories ?? []) {
-    if (row.account_id !== next.account_id || !remoteCategories.has(row.category_id)) {
+    if (row.account_id !== next.account_id || !merged.categories.has(row.category_id)) {
       categoryStore.delete([row.account_id, row.list_id, row.category_id]);
     }
   }
-  for (const row of remote.categories) categoryStore.put(row);
+  for (const row of merged.categories.values()) categoryStore.put(row);
   tx.objectStore('lists').put(next);
   done(next);
 }

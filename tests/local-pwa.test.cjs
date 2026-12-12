@@ -382,6 +382,61 @@ test('list vocabulary remembers the category changed in an existing item', async
   assert.equal(items.filter((item) => item.notes === '').length, 1);
 });
 
+test('custom departments stay in one list and move their items on removal', async (t) => {
+  const { page } = await setup(t, 320);
+  page.setDefaultTimeout(5000);
+  await create(page);
+  await page.locator('#add-name').fill('מוצר עונתי');
+  await page.getByRole('checkbox', { name: 'הוספה לאוצר מילים' }).check();
+  await page.getByRole('button', { name: 'הוספה', exact: true }).click();
+  await page.getByRole('button', { name: 'עריכת מוצר עונתי' }).click();
+  const edit = page.getByRole('dialog', { name: 'עריכת פריט' });
+  await edit.getByLabel('מחלקה').selectOption({ label: 'הוספת מחלקה' });
+  await edit.getByLabel('שם חדש').fill('מדף עונתי');
+  await edit.getByRole('button', { name: 'שמירה', exact: true }).click();
+  await edit.waitFor({ state: 'hidden' });
+
+  const custom = page.locator('.group').filter({ has: page.getByRole('heading', { name: 'מדף עונתי', exact: true }) });
+  await custom.getByRole('button', { name: 'עריכת מוצר עונתי' }).waitFor();
+  await page.locator('#add-name').fill('מארז מיוחד');
+  await page.locator('#options summary').click();
+  const addCategory = page.locator('#add').getByLabel('מחלקה');
+  await addCategory.selectOption({ label: 'מדף עונתי' });
+  const categoryId = await addCategory.inputValue();
+  await page.getByRole('button', { name: 'הוספה', exact: true }).click();
+  await custom.getByRole('button', { name: 'עריכת מארז מיוחד' }).waitFor();
+  await page.reload();
+  await custom.getByRole('button', { name: 'עריכת מוצר עונתי' }).waitFor();
+  await custom.getByRole('button', { name: 'עריכת מארז מיוחד' }).waitFor();
+  await page.locator('#add-name').fill('מוצר עונ');
+  await page.getByRole('listbox').getByRole('group', { name: 'מדף עונתי' })
+    .getByRole('option', { name: 'מוצר עונתי' }).waitFor();
+
+  await page.getByRole('button', { name: 'כל הרשימות' }).click();
+  await create(page, 'רשימה אחרת');
+  await add(page, 'מוצר חדש');
+  await page.getByRole('button', { name: 'עריכת מוצר חדש' }).click();
+  assert.equal(await edit.locator('option').filter({ hasText: 'מדף עונתי' }).count(), 0);
+  await edit.getByRole('button', { name: 'ביטול', exact: true }).click();
+  await page.getByRole('button', { name: 'כל הרשימות' }).click();
+  await openList(page);
+  await page.getByRole('button', { name: 'ניהול רשימה', exact: true }).click();
+  await page.getByRole('button', { name: 'ניהול מחלקות', exact: true }).click();
+  const management = page.getByRole('dialog', { name: 'ניהול מחלקות' });
+  await management.getByLabel('מחלקה להסרה').selectOption(categoryId);
+  await management.getByLabel('מחלקת יעד').selectOption('produce');
+  await management.getByRole('button', { name: 'העברה והסרה' }).click();
+  await management.waitFor({ state: 'hidden' });
+  await page.locator('#manage [data-close]').click();
+  const destination = page.locator('.group').filter({ has: page.getByRole('heading', { name: 'ירקות ופירות', exact: true }) });
+  await destination.getByRole('button', { name: 'עריכת מוצר עונתי' }).waitFor();
+  await destination.getByRole('button', { name: 'עריכת מארז מיוחד' }).waitFor();
+  assert.equal(await addCategory.locator(`option[value="${categoryId}"]`).count(), 0);
+  const state = await snapshot(page);
+  assert.equal(state.categories.find(category => category.category_id === categoryId).active, false);
+  assert.equal(state.items.find(item => item.name === 'מוצר חדש').category_id, 'other');
+});
+
 test('list vocabulary upgrades an existing v1 database without losing local data', async (t) => {
   const context = await browser.newContext();
   t.after(() => context.close());

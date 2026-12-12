@@ -4,6 +4,7 @@ const { test } = require('node:test');
 const listId = '19b11bc4-2272-4acb-b996-1f14d42e133b';
 const itemId = 'f3b0d0be-df64-4fec-aa4d-d60dec98dcb9';
 const newItemId = 'ddf2caa5-4fb5-4cc4-9e2d-4acda2cfa9b0';
+const categoryId = '755c8fbb-8916-4f37-a795-a59a1c6889a7';
 const id = 'mock';
 const originalTime = '2026-12-07T22:00:00.000Z';
 const editTime = '2026-12-07T23:00:00.000Z';
@@ -44,17 +45,17 @@ async function fixture() {
     if (pathname.endsWith(':batchUpdate')) {
       writes.push(body);
       for (const { range, values: cellValues } of body.data) {
-        const match = /^Items!([A-J])(\d+)$/.exec(range);
-        const rowIndex = Number(match[2]) - 1;
-        const columnIndex = 'ABCDEFGHIJ'.indexOf(match[1]);
-        values.Items[rowIndex][columnIndex] = cellValues[0][0];
+        const [, tab, column, row] = /^(Items|Categories)!([A-J])(\d+)$/.exec(range);
+        values[tab][Number(row) - 1]['ABCDEFGHIJ'.indexOf(column)] = cellValues[0][0];
       }
       if (hooks.loseResponse) throw new SheetsError('network', undefined, 'uncertain');
       return {};
     }
     if (pathname.endsWith(':append')) {
       writes.push(body);
-      values.Items.push(...body.values);
+      const [, tab] = /\/(Items|Categories)!/.exec(pathname);
+      values[tab].push(...body.values);
+      if (hooks.loseResponse) throw new SheetsError('network', undefined, 'uncertain');
       return {};
     }
     return {
@@ -70,7 +71,9 @@ async function fixture() {
   };
   const pending = {};
   const service = shoppingSheets(request, pending, account);
-  return { apply: service.applyItemOperation.bind(service, id, listId), service, operation, writes, pending, hooks, values };
+  const restarted = shoppingSheets(request, {}, account);
+  return { apply: service.applyItemOperation.bind(service, id, listId),
+    applyAfterRestart: restarted.applyItemOperation.bind(restarted, id, listId), operation, writes, pending, hooks, values };
 }
 
 test('a quantity and unit conflict still sends independently edited fields in RAW', async () => {
@@ -132,5 +135,89 @@ test('a fixed UUID append is idempotent and remains read-only when uncertain', a
   await apply(add);
   await apply(add, { verifyOnly: true });
   await apply(add);
+  assert.equal(writes.length, 1);
+});
+
+test('a custom category is appended in RAW and verified after a lost response', async () => {
+  const { apply, applyAfterRestart, operation, hooks, pending, values, writes } = await fixture();
+  const add = {
+    ...operation, operation_id: 'add-category', target: categoryId, type: 'ADD_CATEGORY',
+    base_values: {}, changes: { name: '=1+1', is_builtin: false, active: true },
+  };
+  await assert.rejects(applyAfterRestart(add, { verifyOnly: true }), { code: 'uncertain' });
+  hooks.loseResponse = true;
+  await assert.rejects(apply(add), { code: 'uncertain' });
+  assert.ok(pending.operation);
+  await applyAfterRestart(add, { verifyOnly: true });
+  assert.deepEqual(values.Categories[2], [categoryId, '=1+1', false, true]);
+  await apply(add, { verifyOnly: true });
+  assert.equal(pending.operation, undefined);
+  assert.equal(writes.length, 1);
+});
+
+test('category removal moves live source items and deactivates the row in one verified write', async () => {
+  const { apply, applyAfterRestart, operation, hooks, pending, values, writes } = await fixture();
+  const remoteItem = '2df2caa5-4fb5-4cc4-9e2d-4acda2cfa9b1';
+  const deletedItem = '3df2caa5-4fb5-4cc4-9e2d-4acda2cfa9b1';
+  const remove = {
+    ...operation, operation_id: 'remove-category', target: 'pantry', type: 'REMOVE_CATEGORY',
+    base_values: { active: true },
+    changes: { active: false, destination_id: categoryId, item_ids: [itemId, newItemId], updated_at: editTime },
+  };
+  values.Categories.push(['pantry', 'מזווה', true, true], [categoryId, 'מחלקה', false, true]);
+  values.Items[1][4] = 'pantry';
+  values.Items.push([newItemId, 'מים', 1, 'bottle', 'other', false, '', originalTime, originalTime, false],
+    [remoteItem, 'אפונה', 1, 'can', 'pantry', false, '', originalTime, originalTime, false],
+    [deletedItem, 'תה', 1, 'package', 'pantry', false, '', originalTime, originalTime, true]);
+  hooks.loseResponse = true;
+  await assert.rejects(apply(remove), { code: 'uncertain' });
+  assert.ok(pending.operation);
+  values.Items[1][4] = 'pantry';
+  await assert.rejects(applyAfterRestart(remove, { verifyOnly: true }), { code: 'uncertain' });
+  values.Items[1][4] = categoryId;
+  const result = await applyAfterRestart(remove, { verifyOnly: true });
+  assert.deepEqual(result.snapshot.items.map(({ row }) => [row[4], row[8]]), [
+    [categoryId, editTime], ['other', originalTime], [categoryId, editTime], ['pantry', originalTime],
+  ]);
+  assert.equal(result.snapshot.categories.find(entry => entry.id === 'pantry').row[3], false);
+  await apply(remove, { verifyOnly: true });
+  assert.equal(pending.operation, undefined);
+  assert.deepEqual(writes, [{ valueInputOption: 'RAW', data: [
+    { range: 'Categories!D3', values: [[false]] },
+    { range: 'Items!E2', values: [[categoryId]] },
+    { range: 'Items!I2', values: [[editTime]] },
+    { range: 'Items!E4', values: [[categoryId]] },
+    { range: 'Items!I4', values: [[editTime]] },
+  ] }]);
+});
+
+test('category removal uses other when the selected destination is no longer active', async () => {
+  const { apply, operation, values, writes } = await fixture();
+  values.Categories.push(['pantry', 'מזווה', true, true], [categoryId, 'מחלקה', false, false]);
+  values.Items[1][4] = 'pantry';
+  const remove = {
+    ...operation, operation_id: 'remove-category', target: 'pantry', type: 'REMOVE_CATEGORY',
+    base_values: { active: true },
+    changes: { active: false, destination_id: categoryId, item_ids: [itemId], updated_at: editTime },
+  };
+  await assert.rejects(apply({ ...remove, target: 'other' }), { code: 'input', writeOutcome: 'notSent' });
+  assert.equal(writes.length, 0);
+  const result = await apply(remove);
+  assert.equal(result.snapshot.items[0].row[4], 'other');
+  assert.equal(result.snapshot.categories.find(entry => entry.id === 'pantry').row[3], false);
+  assert.equal(writes.length, 1);
+});
+
+test('an offline item assignment falls back to other after its category was deactivated', async () => {
+  const { apply, applyAfterRestart, operation, values, writes } = await fixture();
+  values.Categories.push(['pantry', 'מזווה', true, true], [categoryId, 'מחלקה', false, false]);
+  values.Items[1][4] = 'pantry';
+  const update = {
+    ...operation, base_values: { category_id: 'pantry' },
+    changes: { category_id: categoryId, updated_at: editTime },
+  };
+  const result = await apply(update);
+  assert.equal(result.snapshot.items[0].row[4], 'other');
+  await applyAfterRestart(update, { verifyOnly: true });
   assert.equal(writes.length, 1);
 });
