@@ -18,7 +18,7 @@ test.after(async () => browser?.close());
 function syntheticCloud() {
   const files = new Map();
   const calls = [];
-  const hooks = { abortAfterCreate: false, abortAfterValues: false };
+  const hooks = { abortAfterCreate: false, abortAfterValues: false, abortAfterPermissionDelete: false };
 
   async function google(route, pickerAccess) {
     const request = route.request();
@@ -78,6 +78,16 @@ function syntheticCloud() {
           if (!permission) return reply({}, 404);
           Object.assign(permission, body);
           return reply(permission);
+        }
+        if (method === 'DELETE') {
+          const index = file.permissions.findIndex(entry => entry.id === permissionId && entry.role !== 'owner');
+          if (index === -1) return reply({}, 404);
+          file.permissions.splice(index, 1);
+          if (hooks.abortAfterPermissionDelete) {
+            hooks.abortAfterPermissionDelete = false;
+            return route.abort('failed');
+          }
+          return route.fulfill({ status: 204 });
         }
         return reply({ permissions: file.permissions });
       }
@@ -401,4 +411,54 @@ test('two isolated Google profiles share and edit one Drive list with synthetic 
   ]);
   assert.ok(cloud.calls.some(({ method, account, url }) =>
     method === 'POST' && account === 'B' && url.pathname === '/v4/spreadsheets/' + created.id + '/values:batchUpdate'));
+});
+
+test('list management shows direct participants and verifies targeted revocation', async t => {
+  const cloud = syntheticCloud();
+  const owner = await cloud.profile(t, 'A');
+  const { page } = owner;
+  await createList(page);
+  await manageCloud(page);
+  await owner.connect();
+  await page.locator('#cloud-save').click();
+  await expect(page.locator('#cloud-participants-status')).toHaveText('אין משתמשים שהרשימה שותפה איתם ישירות.');
+  await share(page, 'reader');
+  await expect(page.locator('#cloud-participant-list bdi')).toHaveText('b@gmail.com');
+  await closeCloud(page);
+
+  const [file] = cloud.files.values();
+  const recipient = file.permissions.find(entry => entry.emailAddress === 'b@gmail.com');
+  recipient.displayName = 'משתמש לדוגמה';
+  file.permissions.push(
+    { id: 'another-user', type: 'user', role: 'writer', emailAddress: 'another@example.test' },
+    { id: 'group', type: 'group', role: 'reader', emailAddress: 'group@example.test' },
+  );
+  await manageCloud(page);
+  const rows = page.locator('#cloud-participant-list li');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('משתמש לדוגמה');
+  await expect(rows.last()).toContainText('another@example.test');
+  const revoke = page.getByRole('button', { name: 'ביטול שיתוף עם משתמש לדוגמה (b@gmail.com)' });
+  const deletions = () => cloud.calls.filter(({ method }) => method === 'DELETE');
+  await revoke.click(); // Playwright dismisses the confirmation by default.
+  assert.equal(deletions().length, 0);
+  await expect(revoke).toBeVisible();
+
+  cloud.hooks.abortAfterPermissionDelete = true;
+  page.once('dialog', dialog => void dialog.accept());
+  await revoke.click();
+  await expect(page.locator('#cloud-error')).toContainText('טרם אומת');
+  page.once('dialog', dialog => void dialog.accept());
+  await revoke.click();
+  await expect(page.locator('#cloud-status')).toHaveText('השיתוף בוטל.');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('another@example.test');
+  assert.deepEqual(deletions().map(({ url }) => url.pathname.split('/').at(-1)), [recipient.id]);
+  assert.deepEqual(file.permissions.map(({ id }) => id), ['owner', 'another-user', 'group']);
+
+  page.once('dialog', dialog => void dialog.accept());
+  await page.getByRole('button', { name: 'ביטול שיתוף עם another@example.test' }).click();
+  await expect(page.locator('#cloud-status')).toHaveText('השיתוף בוטל.');
+  await expect(page.locator('#cloud-participants-status')).toHaveText('אין משתמשים שהרשימה שותפה איתם ישירות.');
+  assert.deepEqual(file.permissions.map(({ id }) => id), ['owner', 'group']);
 });

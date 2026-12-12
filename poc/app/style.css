@@ -210,4 +210,20 @@ html { overscroll-behavior-y: contain; }
 #manage-form > .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #manage-sharing { margin-block: .75rem 1rem; }
 #cloud-share-form > h3 { margin: 0; }
+#cloud-participants-status { margin: .25rem 0; }
+#cloud-participant-list { list-style: none; margin: 0 0 .35rem; padding: 0; }
+#cloud-participant-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  border-block-end: 1px solid var(--line);
+  padding-block: .2rem;
+}
+#cloud-participant-list bdi { min-inline-size: 0; overflow-wrap: anywhere; }
+#cloud-participant-list button {
+  flex: none;
+  font-size: .8rem;
+  padding: .3rem .55rem;
+}
 #manage-form > button { margin-block: .35rem; }

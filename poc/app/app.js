@@ -17,6 +17,9 @@ const cloudDialog = byId('cloud-dialog');
 const cloudPanel = byId('cloud-panel');
 const cloudConnect = byId('cloud-connect');
 const cloudShare = byId('cloud-share-form');
+const participantList = byId('cloud-participant-list');
+const participantsStatus = byId('cloud-participants-status');
+let participantsRequest = 0;
 const trashDialog = byId('confirm-trash');
 const deleteListDialog = byId('confirm-delete-list');
 const collator = new Intl.Collator('he');
@@ -342,6 +345,7 @@ function openManage(list) {
   manageDialog.showModal();
   const focus = byId('manage-login').hidden ? byId('manage-name') : cloudConnect;
   focus.focus();
+  void refreshParticipants();
 }
 
 byId('all-lists').addEventListener('click', () => navigate(null));
@@ -554,6 +558,7 @@ const cloudErrors = {
   initializing: 'נמצא גיליון שהאתחול שלו טרם אומת. הרשימה נשמרת במכשיר כדי למנוע עותק ב־Drive.',
   readOnly: 'לחשבון הנוכחי יש גישת צפייה בלבד.',
   sharingUncertain: 'שינוי ההרשאה טרם אומת. אפשר לנסות שוב כדי לבדוק את המצב ב־Google.',
+  sharingDenied: 'ניהול השיתוף דורש הרשאה מתאימה ב־Google Drive.',
   pending: 'יש פעולה קודמת שטרם אומתה. אפשר לנסות שוב את הפעולה הקודמת.',
   conflict: 'נמצאו שינויים שונים במכשיר וב־Drive. השינויים המקומיים נשמרו.',
   unrelated: 'לא נמצא גיליון מאומת עבור הרשימה.',
@@ -588,14 +593,64 @@ function renderCloudDialog() {
   byId('cloud-open').hidden = !connected || Boolean(cloudList);
   byId('cloud-save').hidden = !connected || !cloudList?.owned_by_me || bound;
   cloudShare.hidden = !cloudList?.owned_by_me || cloudList.can_share === false;
+  byId('cloud-participants').hidden = !managing || !connected || !bound || cloudShare.hidden;
   dialog.setAttribute('aria-busy', String(cloudBusy));
   for (const control of dialog.querySelectorAll('button, input, select')) control.disabled = cloudBusy;
   cloudConnect.disabled ||= connected;
   for (const control of cloudShare.elements) control.disabled ||= !connected;
 }
 
+function showParticipants(entries, message = '') {
+  const rows = entries.map(participant => {
+    const name = participant.name || participant.email || 'משתמש Google';
+    const label = document.createElement('bdi');
+    label.textContent = participant.name && participant.email && participant.name !== participant.email
+      ? `${name} (${participant.email})` : name;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.disabled = cloudBusy;
+    button.textContent = 'ביטול שיתוף';
+    button.setAttribute('aria-label', `ביטול שיתוף עם ${label.textContent}`);
+    button.addEventListener('click', () => {
+      const listId = cloudList.list_id;
+      if (!window.confirm(`לבטל את השיתוף עם ${label.textContent}?`)) return;
+      void cloudAction(async () => {
+        await cloud.removeParticipant(listId, participant);
+        await refreshParticipants();
+        return 'השיתוף בוטל.';
+      });
+    });
+    const row = document.createElement('li');
+    row.append(label, button);
+    return row;
+  });
+  participantList.replaceChildren(...rows);
+  participantList.hidden = !rows.length;
+  participantsStatus.textContent = message;
+  participantsStatus.hidden = !message;
+}
+
+async function refreshParticipants() {
+  const request = ++participantsRequest;
+  const account = cloud.account();
+  const list = cloudList;
+  if (!manageDialog.open || !account || account.offline || !list?.spreadsheet_id ||
+      !list.owned_by_me || list.can_share === false) return;
+  const isCurrent = () => request === participantsRequest && manageDialog.open &&
+    cloudList?.list_id === list.list_id && cloud.account()?.sub === account.sub && !cloud.account()?.offline;
+  showParticipants([], 'טוען משתמשים…');
+  try {
+    const entries = await cloud.listParticipants(list.list_id);
+    if (isCurrent()) showParticipants(entries, entries.length ? '' : 'אין משתמשים שהרשימה שותפה איתם ישירות.');
+  } catch (error) {
+    if (isCurrent()) showParticipants([], `טעינת המשתמשים נכשלה. ${cloudError(error).message}`);
+  }
+}
+
 function prepareCloudPanel(list) {
   cloudList = list;
+  participantsRequest++;
+  showParticipants([]);
   showError('cloud-error');
   cloudStatus(list?.spreadsheet_id ? 'הרשימה שמורה ב־Google Drive.' : '');
   cloudShare.reset();
@@ -651,6 +706,7 @@ cloudConnect.addEventListener('click', () => void cloudAction(async () => {
   await refreshCloudSelection();
   if (cloudDialog.open && invitedFile()) return openCloudList(invitedFile());
   if (!cloudList) return refreshSharedLists();
+  await refreshParticipants();
   return cloudList.spreadsheet_id ? 'הרשימה שמורה ב־Google Drive.' : '';
 }));
 async function refreshSharedLists() {
@@ -663,6 +719,7 @@ async function refreshSharedLists() {
 byId('cloud-save').addEventListener('click', () => void cloudAction(async () => {
   await cloud.saveList(cloudList.list_id);
   await refreshCloudSelection();
+  await refreshParticipants();
   return 'הרשימה שמורה ב־Google Drive.';
 }));
 async function openCloudList(fileId) {
@@ -716,6 +773,7 @@ cloudShare.addEventListener('submit', event => {
     }
     await cloud.shareList(cloudList.list_id, recipient.trim().toLowerCase() + '@gmail.com', role);
     cloudShare.reset();
+    await refreshParticipants();
     return 'הרשימה שותפה.';
   });
 });
