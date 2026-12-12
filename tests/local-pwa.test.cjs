@@ -784,13 +784,16 @@ test('first shell failure is visible and retryable; a complete update waits', as
   });
   assert.deepEqual(waiting, ['installed', true]);
   await add(page, 'תפוח');
-  await page.evaluate(() => {
-    const header = document.querySelector('header');
-    const start = new Touch({ identifier: 1, target: header, clientX: 40, clientY: 15 });
-    const end = new Touch({ identifier: 1, target: header, clientX: 40, clientY: 155 });
-    header.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [start] }));
-    header.dispatchEvent(new TouchEvent('touchend', { bubbles: true, changedTouches: [end] }));
-  });
+  await Promise.all([
+    page.waitForEvent('framenavigated', frame => frame === page.mainFrame()),
+    page.evaluate(() => {
+      const header = document.querySelector('header');
+      const start = new Touch({ identifier: 1, target: header, clientX: 40, clientY: 15 });
+      const end = new Touch({ identifier: 1, target: header, clientX: 40, clientY: 155 });
+      header.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [start] }));
+      header.dispatchEvent(new TouchEvent('touchend', { bubbles: true, changedTouches: [end] }));
+    }),
+  ]);
   await page.waitForFunction(async () => (await caches.keys()).every(key => key.endsWith(':3')));
   await page.getByRole('button', { name: 'עריכת תפוח' }).waitFor();
   assert.equal((await snapshot(page)).operations.length, 3);
