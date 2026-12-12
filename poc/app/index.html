@@ -81,11 +81,12 @@
   </main>
   <dialog id="manage" aria-labelledby="manage-title">
     <h2 id="manage-title">ניהול רשימה</h2>
+    <div id="manage-login" class="cloud-actions" hidden></div>
+    <label for="manage-name">שם חדש לרשימה</label>
+    <input id="manage-name" name="name" form="manage-form" maxlength="100" required>
+    <p id="manage-error" role="alert" hidden></p>
     <div id="manage-sharing"></div>
     <form id="manage-form">
-      <label for="manage-name">שם חדש לרשימה</label>
-      <input id="manage-name" name="name" maxlength="100" required>
-      <p id="manage-error" role="alert" hidden></p>
       <div class="actions">
         <button class="primary" type="submit">שמירה</button>
         <button type="button" data-close="manage">ביטול</button>
@@ -97,14 +98,15 @@
     <h2 id="cloud-title">Google Drive</h2>
     <section id="cloud-panel">
       <p id="cloud-account"></p>
-      <p>החיבור מזהה את החשבון ומאפשר גישה ב־Google Drive לגיליונות ששמרתם או בחרתם באפליקציה. בעת שמירה נשלחים פרטי הרשימה לגיליון בחשבון המחובר.</p>
+      <p id="cloud-explanation">החיבור מזהה את החשבון ומאפשר גישה ב־Google Drive לגיליונות ששמרתם או בחרתם באפליקציה. בעת שמירה נשלחים פרטי הרשימה לגיליון בחשבון המחובר.</p>
       <p id="cloud-status" role="status" hidden></p>
       <p id="cloud-error" role="alert" hidden></p>
-      <div class="cloud-actions">
+      <div id="cloud-login" class="cloud-actions">
         <button id="cloud-connect" type="button">התחברות ל־Google</button>
         <button id="cloud-open" type="button" hidden>פתיחת רשימה משותפת</button>
       </div>
       <form id="cloud-share-form" class="cloud-form" hidden>
+        <h3>שיתוף</h3>
         <label for="cloud-recipient">שם משתמש ב־Gmail</label>
         <div class="gmail-address" dir="ltr">
           <input id="cloud-recipient" name="recipient" type="text" inputmode="email"

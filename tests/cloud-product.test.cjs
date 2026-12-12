@@ -200,7 +200,7 @@ function syntheticCloud() {
         delete window.deliverToken;
         callback({ access_token, scope, expires_in: 3600 });
       }, [account, scope]);
-      if (staysOpen) await expect(page.locator('#cloud-account')).toContainText(account.toLowerCase() + '@gmail.com');
+      if (staysOpen) await expect(page.locator('dialog[open]')).toHaveAttribute('aria-busy', 'false');
     }
     async function pick(id) {
       await page.waitForFunction(() => typeof window.deliverPicker === 'function');
@@ -307,7 +307,7 @@ test('a lost response after the first Sheets write recovers the same file after 
   await manageCloud(page);
   await connect();
   await page.locator('#cloud-save').click();
-  await expect(page.locator('#cloud-status')).toHaveText('הרשימה נשמרה ב־Google Drive.');
+  await expect(page.locator('#cloud-status')).toHaveText('הרשימה שמורה ב־Google Drive.');
   assert.equal(driveCreates(cloud.calls).length, 1);
   assert.equal(created.meta.appProperties.initialization_status, 'ready');
 });
@@ -323,7 +323,8 @@ test('two isolated Google profiles share and edit one Drive list with synthetic 
   await createList(owner.page);
   await manageCloud(owner.page);
   await owner.connect();
-  await expect(owner.page.locator('#cloud-connect')).toBeDisabled();
+  await expect(owner.page.locator('#cloud-connect')).toBeHidden();
+  await expect(owner.page.locator('#manage').getByRole('heading', { name: 'שיתוף', exact: true })).toBeVisible();
   await expect(owner.page.locator('#connect-contacts')).toHaveCount(0);
   assert.ok(!(await owner.page.evaluate(() => window.requestedScope)).includes('contacts'));
   await share(owner.page, 'reader');
