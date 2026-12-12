@@ -204,3 +204,8 @@ dialog::backdrop { background: #102a23a6; }
 .gmail-address input { min-width: 0; flex: 1; }
 html { overscroll-behavior-y: contain; }
 #cloud-account, #cloud-status, #cloud-error, #cloud-notice { margin-block: .4rem; }
+
+#cloud-settings { display: inline-flex; align-items: center; gap: .45rem; }
+.google-mark { inline-size: 1.15rem; block-size: 1.15rem; }
+#manage-form > .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#manage-form > button { margin-block: .35rem; }

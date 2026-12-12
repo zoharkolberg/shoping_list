@@ -15,7 +15,6 @@ const purchased = byId('purchased');
 const manageDialog = byId('manage');
 const cloudDialog = byId('cloud-dialog');
 const cloudShare = byId('cloud-share-form');
-const shareDialog = byId('share-list');
 const trashDialog = byId('confirm-trash');
 const deleteListDialog = byId('confirm-delete-list');
 const collator = new Intl.Collator('he');
@@ -333,7 +332,6 @@ function openManage(list) {
   byId('manage-name').readOnly = !nameAllowed;
   byId('manage-form').querySelector('button[type="submit"], button:not([type])').hidden = !nameAllowed;
   byId('show-trash').hidden = Boolean(list.spreadsheet_id);
-  byId('manage-share-link').hidden = !list.spreadsheet_id;
   showError('manage-error');
   manageDialog.showModal();
   (nameAllowed ? byId('manage-name') : byId('manage-cloud')).focus();
@@ -538,8 +536,6 @@ const cloudErrors = {
   network: 'החיבור ל־Google אינו זמין כרגע. אפשר לנסות שוב לאחר חידוש החיבור.',
   pickerConfig: 'Google Picker טרם הוגדר בפריסה. בפעם הראשונה דרוש אישור של הגיליון לפני שהרשימה תופיע באפליקציה.',
   pickerLoad: 'חלון הבחירה של Google לא נטען. אפשר לנסות שוב.',
-  wrongContactsAccount: 'יש לבחור את אותו חשבון Google שמחובר לאפליקציה.',
-  contactsExpired: 'החיבור לאנשי הקשר פג. אפשר לחבר אותו שוב.',
   inviteAccess: 'לא ניתן לפתוח את הרשימה מהקישור. ודאו שבעל הרשימה שיתף אותה עם חשבון Google הנוכחי.',
   gisLoad: 'מסך הכניסה של Google לא נטען. אפשר לנסות שוב.',
   popupClosed: 'חלון ההתחברות נסגר לפני סיום הפעולה.',
@@ -577,21 +573,20 @@ function renderCloudDialog() {
     ? `חשבון Google · ${account.email || 'מחובר'}`
     : account?.offline ? 'הרשימות השמורות זמינות במכשיר. לחידוש הסנכרון יש להתחבר מחדש.'
       : 'כדי להשתמש ב־Drive, יש להתחבר לחשבון Google.';
-  byId('cloud-connect').textContent = connected ? 'חיבור מחדש או החלפת חשבון' : 'התחברות ל־Google';
-  byId('cloud-disconnect').hidden = !account;
-  byId('cloud-discover').hidden = !connected || Boolean(cloudList) || Boolean(invitedFile());
   byId('cloud-open').hidden = !connected || Boolean(cloudList);
-  byId('cloud-save').hidden = !connected || !cloudList || bound;
-  byId('cloud-sync').hidden = !connected || !bound;
-  byId('cloud-share').hidden = !connected || !bound || !cloudList.owned_by_me || cloudList.can_share === false;
+  byId('cloud-save').hidden = !connected || !cloudList?.owned_by_me || bound;
+  byId('manage-share-link').hidden = !bound;
+  cloudShare.hidden = !cloudList?.owned_by_me || cloudList.can_share === false;
   cloudDialog.setAttribute('aria-busy', String(cloudBusy));
   for (const control of cloudDialog.querySelectorAll('button, input, select')) control.disabled = cloudBusy;
+  byId('cloud-connect').disabled ||= connected;
+  for (const control of cloudShare.elements) control.disabled ||= !connected;
 }
 
 function openCloud(list = null) {
   if (cloudBusy) return;
   cloudList = list;
-  byId('cloud-title').textContent = list ? `Google Drive · ${list.name}` : invitedFile() ? 'פתיחת רשימה משותפת' : 'Google Drive';
+  byId('cloud-title').textContent = list ? `שיתוף באמצעות גוגל · ${list.name}` : invitedFile() ? 'פתיחת רשימה משותפת' : 'Log In';
   showError('cloud-error');
   cloudStatus(list?.spreadsheet_id ? 'הרשימה שמורה ב־Google Drive.' : '');
   cloudShare.reset();
@@ -643,7 +638,8 @@ byId('cloud-connect').addEventListener('click', () => void cloudAction(async () 
   activeCloudKey = undefined;
   await refreshCloudSelection();
   if (invitedFile()) return openCloudList(invitedFile());
-  return refreshSharedLists();
+  if (!cloudList) return refreshSharedLists();
+  return 'חשבון Google מחובר.';
 }));
 async function refreshSharedLists() {
   const count = await cloud.discoverShared();
@@ -652,21 +648,10 @@ async function refreshSharedLists() {
     : 'לא נמצאו רשימות משותפות שאושרו לאפליקציה. לפתיחה ראשונה השתמשו בקישור לרשימה או בבחירת גיליון.';
 }
 
-byId('cloud-discover').addEventListener('click', () => void cloudAction(refreshSharedLists));
-byId('cloud-disconnect').addEventListener('click', () => void cloudAction(async () => {
-  await cloud.disconnect();
-  await refreshCloudSelection();
-  return 'חשבון Google נותק.';
-}));
 byId('cloud-save').addEventListener('click', () => void cloudAction(async () => {
   await cloud.saveList(cloudList.list_id);
   await refreshCloudSelection();
   return 'הרשימה נשמרה ב־Google Drive.';
-}));
-byId('cloud-sync').addEventListener('click', () => void cloudAction(async () => {
-  await cloud.syncList(cloudList.list_id);
-  await refreshCloudSelection();
-  return 'בדיקת הסנכרון הסתיימה.';
 }));
 async function openCloudList(fileId) {
   cloudDialog.close();
@@ -705,125 +690,33 @@ byId('share-app').addEventListener('click', async () => {
   }
 });
 byId('manage-share-link').addEventListener('click', async () => {
-  showError('manage-error');
+  showError('cloud-error');
   try {
-    const message = await shareAppLink(managedList.name, managedList.spreadsheet_id);
-    if (message) {
-      manageDialog.close();
-      byId('refresh-status').textContent = message;
-      byId('refresh-status').hidden = false;
-    }
+    const message = await shareAppLink(cloudList.name, cloudList.spreadsheet_id);
+    if (message) cloudStatus(message);
   } catch {
-    showError('manage-error', new Error('לא ניתן לשתף את הקישור לרשימה.'));
+    showError('cloud-error', new Error('לא ניתן לשתף את הקישור לרשימה.'));
   }
 });
 
-function returnToCloudDialog() {
-  if (!cloudDialog.open) cloudDialog.showModal();
-}
-byId('cloud-share').addEventListener('click', () => {
-  cloudShare.reset();
-  showError('share-error');
-  cloudDialog.close();
-  shareDialog.showModal();
-  resetContactSuggestions();
-});
-shareDialog.addEventListener('close', () => {
-  resetContactSuggestions();
-  returnToCloudDialog();
-});
-shareDialog.addEventListener('cancel', event => {
-  if (cloudBusy) event.preventDefault();
-});
 const recipientInput = byId('cloud-recipient');
-const contactsButton = byId('connect-contacts');
-const contactsStatus = byId('contacts-status');
-const contactSuggestions = byId('contact-suggestions');
-let contactTimer;
-let contactRevision = 0;
-
-function setContactsStatus(message = '') {
-  contactsStatus.textContent = message;
-  contactsStatus.hidden = !message;
-}
-
-function resetContactSuggestions() {
-  clearTimeout(contactTimer);
-  contactRevision++;
-  contactSuggestions.replaceChildren();
-  contactSuggestions.hidden = true;
-  contactsButton.hidden = cloud.contactsEnabled();
-  setContactsStatus();
-}
-
-function suggestContacts() {
-  resetContactSuggestions();
-  const query = recipientInput.value.trim();
-  if (query.length < 2 || !cloud.contactsEnabled()) return;
-  const revision = contactRevision;
-  contactTimer = setTimeout(async () => {
-    try {
-      const results = await cloud.searchContacts(query);
-      if (revision !== contactRevision || !shareDialog.open) return;
-      for (const { username, name } of results) {
-        const entry = document.createElement('li');
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = name ? `${name} · ${username}@gmail.com` : `${username}@gmail.com`;
-        button.addEventListener('click', () => {
-          recipientInput.value = username;
-          resetContactSuggestions();
-          recipientInput.focus();
-        });
-        entry.append(button);
-        contactSuggestions.append(entry);
-      }
-      contactSuggestions.hidden = !results.length;
-      if (!results.length) setContactsStatus('לא נמצאו אנשי קשר עם כתובת Gmail תואמת.');
-    } catch (error) {
-      if (revision !== contactRevision || !shareDialog.open) return;
-      contactsButton.hidden = false;
-      setContactsStatus(error.code === 'expired' ? cloudError(error).message
-        : 'החיפוש באנשי הקשר אינו זמין. אפשר להזין את שם המשתמש ידנית.');
-    }
-  }, 250);
-}
-
-contactsButton.addEventListener('click', async () => {
-  const revision = contactRevision;
-  contactsButton.disabled = true;
-  setContactsStatus('מתחברים לאנשי הקשר לקריאה בלבד…');
-  try {
-    await cloud.enableContacts();
-    if (!shareDialog.open) return;
-    suggestContacts();
-    if (!recipientInput.value) setContactsStatus('הקלידו לפחות שתי אותיות כדי לחפש איש קשר.');
-  } catch (error) {
-    if (revision === contactRevision && shareDialog.open) {
-      setContactsStatus(cloudError(error).message + ' אפשר להמשיך בהקלדה ידנית.');
-    }
-  } finally {
-    contactsButton.disabled = false;
-  }
-});
-
 recipientInput.addEventListener('input', () => {
   recipientInput.value = recipientInput.value.replace(/@gmail\.com$/i, '');
-  suggestContacts();
 });
-lock(cloudShare, async ({ recipient, role }) => {
-  cloudBusy = true;
-  resetContactSuggestions();
-  showError('share-error');
-  try {
+
+cloudShare.addEventListener('submit', event => {
+  event.preventDefault();
+  if (cloudShare.hidden || byId('cloud-share').disabled) return;
+  const { recipient, role } = Object.fromEntries(new FormData(cloudShare));
+  void cloudAction(async () => {
+    if (!cloudList.spreadsheet_id) {
+      await cloud.saveList(cloudList.list_id);
+      await refreshCloudSelection();
+    }
     await cloud.shareList(cloudList.list_id, recipient.trim().toLowerCase() + '@gmail.com', role);
-    cloudStatus('הרשימה שותפה.');
-    shareDialog.close();
-  } catch (error) {
-    showError('share-error', cloudError(error));
-  } finally {
-    cloudBusy = false;
-  }
+    cloudShare.reset();
+    return 'הרשימה שותפה.';
+  });
 });
 
 async function start() {
@@ -858,7 +751,6 @@ start();
 let workerRegistration;
 let refreshing = false;
 let applyingUpdate = false;
-const refreshButton = byId('refresh-app');
 const refreshStatus = byId('refresh-status');
 
 function activateWaitingWorker() {
@@ -872,7 +764,6 @@ function activateWaitingWorker() {
 async function refreshApp() {
   if (!db || refreshing || applyingUpdate || document.querySelector('dialog[open]')) return;
   refreshing = true;
-  refreshButton.disabled = true;
   refreshStatus.hidden = false;
   refreshStatus.textContent = 'מרעננים…';
   try {
@@ -891,11 +782,9 @@ async function refreshApp() {
     refreshStatus.textContent = cloudError(error).message;
   } finally {
     refreshing = false;
-    refreshButton.disabled = false;
   }
 }
 
-refreshButton.addEventListener('click', () => void refreshApp());
 byId('update').addEventListener('click', activateWaitingWorker);
 
 let pullStart;

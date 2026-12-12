@@ -450,7 +450,7 @@ test('legacy lists can be opened, renamed, trashed, restored and kept separate f
   await page.getByRole('button', { name: 'כל הרשימות' }).click();
   await page.getByRole('button', { name: 'ניהול רשימה ותיקה', exact: true }).click();
   await page.getByLabel('שם חדש לרשימה').fill('קניות לסוף השבוע');
-  await page.getByRole('button', { name: 'שמירת שם' }).click();
+  await page.locator('#manage').getByRole('button', { name: 'שמירה' }).click();
   await openList(page, 'קניות לסוף השבוע');
   assert.equal(await page.getByRole('button', { name: 'עריכת חלב', exact: true }).count(), 0);
   const oldUrl = page.url();

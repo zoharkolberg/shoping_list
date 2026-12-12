@@ -22,12 +22,16 @@
     <p id="cloud-notice" role="status" hidden></p>
     <button id="retry" type="button" hidden>ניסיון נוסף</button>
     <p id="offline-error" role="status" hidden>לא ניתן להכין פתיחה ללא חיבור. אפשר לנסות שוב בטעינה הבאה.</p>
-    <button id="refresh-app" type="button">רענון</button>
     <p id="refresh-status" role="status" hidden></p>
     <button id="update" type="button" hidden>גרסה חדשה מוכנה · עדכון עכשיו</button>
     <section id="list-overview" aria-label="ניהול רשימות" hidden>
       <div class="cloud-actions">
-        <button id="cloud-settings" type="button">Google Drive</button>
+        <button id="cloud-settings" type="button" dir="ltr"><svg class="google-mark" aria-hidden="true" viewBox="0 0 48 48">
+            <path fill="#4285f4" d="M46 24.5c0-1.6-.1-3.1-.4-4.5H24v8.5h12.3c-.5 2.8-2.1 5-4.5 6.6v5.4h7.3C43.4 36.5 46 31 46 24.5z"/>
+            <path fill="#34a853" d="M24 47c6.2 0 11.4-2 15.1-5.5l-7.3-5.4c-2 1.3-4.7 2.1-7.8 2.1-6 0-11.2-4-13-9.6H3.5v5.6C7.3 41.8 15 47 24 47z" transform="translate(0 -1)"/>
+            <path fill="#fbbc05" d="M11 27.6a14 14 0 0 1 0-8.2v-5.6H3.5a23 23 0 0 0 0 19.4z"/>
+            <path fill="#ea4335" d="M24 10c3.4 0 6.4 1.2 8.8 3.4l6.6-6.6A22 22 0 0 0 24 1C15 1 7.3 6.2 3.5 13.8l7.5 5.6C12.8 14 18 10 24 10z"/>
+          </svg> Log In</button>
         <button id="share-app" type="button">שיתוף האפליקציה</button>
         <span id="share-app-status" role="status"></span>
       </div>
@@ -81,13 +85,12 @@
       <label for="manage-name">שם חדש לרשימה</label>
       <input id="manage-name" name="name" maxlength="100" required>
       <p id="manage-error" role="alert" hidden></p>
+      <button type="button" id="manage-cloud">שיתוף באמצעות גוגל</button>
       <div class="actions">
-        <button class="primary">שמירת שם</button>
-        <button type="button" id="manage-share-link" hidden>שיתוף קישור לרשימה</button>
-        <button type="button" id="manage-cloud">שמירה ושיתוף ב־Drive</button>
-        <button type="button" id="show-trash">העברה לסל המחזור</button>
+        <button class="primary" type="submit">שמירה</button>
         <button type="button" data-close="manage">ביטול</button>
       </div>
+      <button type="button" id="show-trash">העברה לסל המחזור</button>
     </form>
   </dialog>
   <dialog id="cloud-dialog" aria-labelledby="cloud-title">
@@ -98,20 +101,9 @@
     <p id="cloud-error" role="alert" hidden></p>
     <div class="cloud-actions">
       <button id="cloud-connect" type="button">התחברות ל־Google</button>
-      <button id="cloud-disconnect" type="button" hidden>ניתוק החשבון</button>
-      <button id="cloud-discover" type="button" hidden>רענון רשימות משותפות</button>
       <button id="cloud-open" type="button" hidden>פתיחת רשימה משותפת</button>
-      <button id="cloud-save" type="button" hidden>שמירה ב־Google Drive</button>
-      <button id="cloud-sync" type="button" hidden>סנכרון עכשיו</button>
     </div>
-    <button id="cloud-share" type="button" hidden>שיתוף הרשימה</button>
-    <div class="actions">
-      <button type="button" data-close="cloud-dialog">סגירה</button>
-    </div>
-  </dialog>
-  <dialog id="share-list" aria-labelledby="share-list-title">
-    <form id="cloud-share-form" class="cloud-form">
-      <h2 id="share-list-title">שיתוף הרשימה</h2>
+    <form id="cloud-share-form" class="cloud-form" hidden>
       <label for="cloud-recipient">שם משתמש ב־Gmail</label>
       <div class="gmail-address" dir="ltr">
         <input id="cloud-recipient" name="recipient" type="text" inputmode="email"
@@ -119,20 +111,18 @@
           pattern="[A-Za-z0-9.]+" aria-describedby="gmail-domain" required>
         <span id="gmail-domain">@gmail.com</span>
       </div>
-      <button id="connect-contacts" type="button">הצעות מאנשי הקשר של Google</button>
-      <p id="contacts-status" role="status" hidden></p>
-      <ul id="contact-suggestions" aria-label="הצעות מאנשי הקשר" hidden></ul>
       <label for="cloud-role">הרשאה</label>
       <select id="cloud-role" name="role">
         <option value="reader">צופה</option>
         <option value="writer">עורך</option>
       </select>
-      <p id="share-error" role="alert" hidden></p>
-      <div class="actions">
-        <button class="primary" type="submit">שיתוף הרשימה</button>
-        <button type="button" data-close="share-list">ביטול</button>
-      </div>
+      <button class="primary" id="cloud-share" type="submit">שיתוף הרשימה</button>
     </form>
+    <div class="actions">
+      <button id="cloud-save" type="button" hidden>שמירה ב־Google Drive</button>
+      <button id="manage-share-link" type="button" hidden>שיתוף קישור לרשימה</button>
+      <button type="button" data-close="cloud-dialog">סגירה</button>
+    </div>
   </dialog>
   <dialog id="confirm-trash" aria-labelledby="confirm-trash-title">
     <form id="trash-form">
