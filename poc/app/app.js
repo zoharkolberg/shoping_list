@@ -1,5 +1,5 @@
 import {
-  addItem, browseLists, createList, deleteTrashedList, openDatabase, removeItem, renameList, reopen,
+  addItem, browseLists, createList, deleteTrashedList, openDatabase, removeCategory, removeItem, renameList, reopen,
   resetPurchased, restoreList, setItemCompleted, trashList, undoRemoveItem, updateItem,
 } from './db.js';
 import { categories, units } from './catalog.js';
@@ -13,6 +13,10 @@ const editDialog = byId('edit');
 const duplicateDialog = byId('duplicate');
 const purchased = byId('purchased');
 const manageDialog = byId('manage');
+const categoriesDialog = byId('manage-categories');
+const categoryRemovalForm = byId('category-removal-form');
+const sourceCategory = byId('remove-category-source');
+const destinationCategory = byId('remove-category-destination');
 const cloudDialog = byId('cloud-dialog');
 const cloudPanel = byId('cloud-panel');
 const cloudConnect = byId('cloud-connect');
@@ -34,6 +38,7 @@ let current;
 let editing;
 let duplicateInput;
 let managedList;
+let managedCategories;
 let listToDelete;
 const removeDialog = byId('confirm-remove');
 const resetDialog = byId('confirm-reset');
@@ -46,7 +51,7 @@ function element(tag, text) {
   return node;
 }
 
-function addFields(container) {
+function addFields(container, canCreateCategory = false) {
   const quantity = document.createElement('input');
   Object.assign(quantity, {
     name: 'quantity', type: 'number', step: 'any', inputMode: 'decimal',
@@ -60,20 +65,59 @@ function addFields(container) {
     for (const [value, label] of Object.entries(entries)) input.add(new Option(label, value));
     return input;
   }
-  const category = select('category_id', categories);
-  category.options[category.options.length - 1].defaultSelected = true;
+  const category = select('category_id', {});
+  const newCategory = document.createElement('input');
+  Object.assign(newCategory, { name: 'new_category_name', type: 'text', maxLength: 100 });
   for (const [label, input] of [
-    ['כמות', quantity], ['יחידה', select('unit_id', units)], ['מחלקה', category], ['הערות', notes],
+    ['כמות', quantity], ['יחידה', select('unit_id', units)], ['מחלקה', category],
+    ...(canCreateCategory ? [['שם חדש', newCategory]] : []), ['הערות', notes],
   ]) {
     const wrapper = element('label', label);
+    wrapper.classList.toggle('wide-field', ['category_id', 'new_category_name', 'notes'].includes(input.name));
+    wrapper.hidden = input === newCategory;
     wrapper.append(input);
     container.append(wrapper);
   }
 }
 
 addFields(byId('add-fields'));
-addFields(byId('edit-fields'));
-const setVocabulary = attachProductPicker(addForm);
+addFields(byId('edit-fields'), true);
+let addCategories = new Map();
+const addCategorySelect = addForm.elements.namedItem('category_id');
+const editCategorySelect = editForm.elements.namedItem('category_id');
+const newCategoryInput = editForm.elements.namedItem('new_category_name');
+const newCategoryOption = 'new-category';
+const setProductChoices = attachProductPicker(addForm);
+
+function categoryChoices(rows) {
+  const active = new Map(rows.filter(row => row.active).map(row => [row.category_id, row.name]));
+  const ordered = new Map();
+  for (const id of Object.keys(categories)) {
+    if (id !== 'other' && active.has(id)) ordered.set(id, active.get(id));
+  }
+  for (const [id, name] of active) {
+    if (!Object.hasOwn(categories, id)) ordered.set(id, name);
+  }
+  ordered.set('other', active.get('other') ?? categories.other);
+  return ordered;
+}
+
+function setCategoryOptions(select, choices, selected, allowCreation = false) {
+  const options = Array.from(choices, ([id, name]) => new Option(name, id, id === 'other'));
+  if (allowCreation) options.push(new Option('הוספת מחלקה', newCategoryOption));
+  select.replaceChildren(...options);
+  if (choices.has(selected)) select.value = selected;
+  else if (choices.has('other')) select.value = 'other';
+}
+
+function updateNewCategoryField(focus = false) {
+  const creating = editCategorySelect.value === newCategoryOption;
+  newCategoryInput.parentElement.hidden = !creating;
+  newCategoryInput.required = creating;
+  if (creating && focus) newCategoryInput.focus();
+}
+
+editCategorySelect.addEventListener('change', () => updateNewCategoryField(true));
 
 function showError(id, error) {
   const node = byId(id);
@@ -85,9 +129,12 @@ function showError(id, error) {
 
 function openEdit(item) {
   editing = item;
-  for (const field of ['name', 'quantity', 'unit_id', 'category_id', 'notes']) {
+  for (const field of ['name', 'quantity', 'unit_id', 'notes']) {
     editForm.elements.namedItem(field).value = item[field];
   }
+  setCategoryOptions(editCategorySelect, addCategories, item.category_id, true);
+  newCategoryInput.value = '';
+  updateNewCategoryField();
   showError('edit-error');
   editDialog.showModal();
   byId('edit-name').focus();
@@ -124,6 +171,7 @@ function row(item) {
     edit.addEventListener('click', () => openEdit(item));
   }
   const info = element('span', item.quantity + ' ' + units[item.unit_id] +
+    (!addCategories.has(item.category_id) ? ' · יש לעדכן מחלקה' : '') +
     (item.notes ? ' · ' + item.notes : ''));
   edit.append(info);
   li.append(label, edit);
@@ -132,8 +180,8 @@ function row(item) {
 
 function renderGroups(container, items) {
   container.replaceChildren();
-  for (const [category, title] of Object.entries(categories)) {
-    const group = items.filter((item) => item.category_id === category);
+  for (const [category, title] of addCategories) {
+    const group = items.filter(item => (addCategories.has(item.category_id) ? item.category_id : 'other') === category);
     if (!group.length) continue;
     group.sort((a, b) => collator.compare(a.name, b.name) || a.item_id.localeCompare(b.item_id));
     const section = document.createElement('section');
@@ -154,7 +202,7 @@ function listButton(label, action) {
 
 function renderOverview(lists) {
   if (current) {
-    for (const dialog of [manageDialog, trashDialog, editDialog, duplicateDialog, removeDialog, resetDialog]) dialog.close();
+    for (const dialog of [categoriesDialog, manageDialog, trashDialog, editDialog, duplicateDialog, removeDialog, resetDialog]) dialog.close();
   }
   current = null;
   setActiveCloudList(null);
@@ -203,7 +251,8 @@ function renderOverview(lists) {
 }
 
 function renderList(snapshot) {
-  if (current?.list.list_id !== snapshot.list.list_id) {
+  const changedList = current?.list.list_id !== snapshot.list.list_id;
+  if (changedList) {
     clearAdd();
     purchased.open = false;
     deleteListDialog.close();
@@ -212,13 +261,20 @@ function renderList(snapshot) {
     byId('removal-feedback').replaceChildren();
     editDialog.close();
     duplicateDialog.close();
+    categoriesDialog.close();
   }
   current = snapshot;
-  const listId = current.list.spreadsheet_id ? current.list.list_id : null;
+  const nextCategories = categoryChoices(snapshot.categories);
+  if (changedList || nextCategories.size !== addCategories.size ||
+      [...nextCategories].some(([id, name]) => addCategories.get(id) !== name)) {
+    setCategoryOptions(addCategorySelect, nextCategories, changedList ? 'other' : addCategorySelect.value);
+  }
+  addCategories = nextCategories;
+  const listId = current.list.list_id;
   if (!listId || !activeCloudKey?.startsWith(listId + '/')) byId('cloud-notice').hidden = true;
   setActiveCloudList(listId);
   addForm.hidden = current.list.can_edit === false;
-  setVocabulary(snapshot.vocabulary);
+  setProductChoices(snapshot.vocabulary, addCategories);
   byId('list-overview').hidden = true;
   byId('shopping').hidden = false;
   byId('heading').textContent = current.list.name;
@@ -338,6 +394,7 @@ function openManage(list) {
   byId('manage-name').readOnly = !nameAllowed;
   byId('manage-form').querySelector('button[type="submit"], button:not([type])').hidden = !nameAllowed;
   byId('show-trash').hidden = Boolean(list.spreadsheet_id);
+  byId('show-category-management').hidden = list.can_edit === false;
   showError('manage-error');
   byId('manage-login').append(cloudConnect);
   byId('manage-sharing').append(cloudPanel);
@@ -350,6 +407,49 @@ function openManage(list) {
 
 byId('all-lists').addEventListener('click', () => navigate(null));
 byId('manage-list').addEventListener('click', () => openManage(current.list));
+
+function updateCategoryDestinations() {
+  const choices = new Map(managedCategories);
+  choices.delete(sourceCategory.value);
+  setCategoryOptions(destinationCategory, choices, destinationCategory.value);
+}
+
+sourceCategory.addEventListener('change', updateCategoryDestinations);
+
+byId('show-category-management').addEventListener('click', async () => {
+  const list = managedList;
+  const account = accountId();
+  showError('manage-error');
+  try {
+    const snapshot = await reopen(db, list.list_id, account);
+    if (!manageDialog.open || managedList !== list || account !== accountId()) return;
+    if (!snapshot || snapshot.list.can_edit === false) throw new Error('ניהול מחלקות דורש הרשאת עריכה.');
+    managedCategories = categoryChoices(snapshot.categories);
+    const removable = new Map(managedCategories);
+    removable.delete('other');
+    setCategoryOptions(sourceCategory, removable);
+    sourceCategory.prepend(new Option('בחרו מחלקה', '', true, true));
+    destinationCategory.value = 'other';
+    updateCategoryDestinations();
+    byId('no-removable-categories').hidden = removable.size > 0;
+    for (const field of categoryRemovalForm.querySelectorAll('[data-removal-control]')) field.hidden = !removable.size;
+    showError('category-removal-error');
+    categoriesDialog.showModal();
+  } catch (error) {
+    showError('manage-error', error);
+  }
+});
+
+lock(categoryRemovalForm, async ({ source, destination }) => {
+  const list = managedList;
+  const { ok } = await commit(() => removeCategory(db, list.list_id, source, destination, accountId()),
+    'category-removal-error');
+  if (!ok) return;
+  categoriesDialog.close();
+  if (list.spreadsheet_id && !current && cloud.account() && !cloud.account().offline) {
+    void cloud.syncList(list.list_id).catch(error => showError('manage-error', cloudError(error)));
+  }
+});
 
 lock(byId('manage-form'), async ({ name }) => {
   const { ok } = await commit(() => renameList(db, managedList.list_id, name, accountId()), 'manage-error');
@@ -403,7 +503,7 @@ function showMatches(matches) {
     const action = item.completed ? 'restore' : 'increase';
     const verb = item.completed ? 'החזרה לרשימה' : 'הגדלת כמות';
     const button = element('button', verb + ' · ' + item.name + ' (' + item.quantity + ' ' +
-      units[item.unit_id] + ', ' + categories[item.category_id] + ')');
+      units[item.unit_id] + ', ' + (addCategories.get(item.category_id) ?? addCategories.get('other')) + ')');
     button.type = 'button';
     button.addEventListener('click', () => chooseDuplicate({ action, itemId: item.item_id }));
     return button;
@@ -519,6 +619,7 @@ lock(byId('reset-form'), async () => {
 });
 
 lock(editForm, async (input) => {
+  if (input.category_id !== newCategoryOption) delete input.new_category_name;
   const { ok } = await commit(() => updateItem(db, editing.list_id, editing.item_id, input, editing, accountId()),
     'edit-error');
   if (ok) editDialog.close();
@@ -527,7 +628,7 @@ lock(editForm, async (input) => {
 for (const button of document.querySelectorAll('[data-close]')) {
   button.addEventListener('click', () => byId(button.dataset.close).close());
 }
-for (const dialog of [editDialog, duplicateDialog, manageDialog, trashDialog, deleteListDialog, removeDialog, resetDialog]) {
+for (const dialog of [editDialog, duplicateDialog, manageDialog, categoriesDialog, trashDialog, deleteListDialog, removeDialog, resetDialog]) {
   dialog.addEventListener('cancel', (event) => {
     if (dialog.querySelector('button:disabled')) event.preventDefault();
   });
@@ -691,6 +792,7 @@ async function refreshCloudSelection() {
     if (cloudList) {
       managedList = cloudList;
       byId('show-trash').hidden = Boolean(cloudList.spreadsheet_id);
+      byId('show-category-management').hidden = cloudList.can_edit === false;
     }
   }
   await refresh();
@@ -703,7 +805,13 @@ cloudDialog.addEventListener('cancel', (event) => {
 cloudConnect.addEventListener('click', () => void cloudAction(async () => {
   await cloud.connect();
   activeCloudKey = undefined;
-  await refreshCloudSelection();
+  try {
+    if (current?.list.owned_by_me && !current.list.spreadsheet_id && navigator.onLine !== false) {
+      await cloud.syncList(current.list.list_id);
+    }
+  } finally {
+    await refreshCloudSelection();
+  }
   if (cloudDialog.open && invitedFile()) return openCloudList(invitedFile());
   if (!cloudList) return refreshSharedLists();
   await refreshParticipants();
@@ -785,7 +893,16 @@ async function start() {
     db ??= await openDatabase();
     cloud ??= createCloudController({
       db,
-      onChange: refreshFromEvent,
+      onChange: (listId) => {
+        if (manageDialog.open && cloudList?.list_id === listId && !cloudList.spreadsheet_id && !cloudBusy) {
+          void refreshCloudSelection().then(() => {
+            renderCloudDialog();
+            return refreshParticipants();
+          }).catch(error => showError('cloud-error', error));
+        } else {
+          refreshFromEvent();
+        }
+      },
       onStatus: ({ listId, message, error }) => {
         if (cloudPanel.closest('dialog').open && !byId('manage-name').disabled) renderCloudDialog();
         if (listId !== current?.list.list_id) return;
@@ -830,7 +947,7 @@ async function refreshApp() {
       await workerRegistration?.update().catch(() => {});
       if (activateWaitingWorker()) return;
       if (cloud.account() && !cloud.account().offline) {
-        if (current?.list.spreadsheet_id) await cloud.syncList(current.list.list_id);
+        if (current) await cloud.syncList(current.list.list_id);
         else if (!current) await cloud.discoverShared();
       }
     }

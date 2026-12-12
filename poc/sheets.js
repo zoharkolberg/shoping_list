@@ -24,6 +24,8 @@ const definitiveRejections = new Set([400, 401, 403, 404]);
 const uuid = value => typeof value === "string" &&
   /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
 const identity = value => value.toLowerCase();
+const builtInCategory = id => Object.hasOwn(builtInCategories, id);
+const validCategoryId = id => typeof id === "string" && (builtInCategory(id) || uuid(id));
 function timestamp(value) {
   if (typeof value !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(value)) return false;
   const date = new Date(value);
@@ -135,10 +137,9 @@ function uniqueRows(rows, validId, duplicateCode) {
 }
 
 function inventory(itemValues, categoryValues) {
-  const builtIn = id => Object.hasOwn(builtInCategories, id);
-  const categoryRows = uniqueRows(categoryValues, id => builtIn(id) || uuid(id), "schema");
+  const categoryRows = uniqueRows(categoryValues, validCategoryId, "schema");
   requireValid(categoryRows.every(({ id, row }) => row.length === 4 && text(row[1]) &&
-    row[2] === builtIn(id) && typeof row[3] === "boolean"));
+    row[2] === builtInCategory(id) && typeof row[3] === "boolean"));
   const byCategory = new Map(categoryRows.map(category => [category.id, category]));
   requireValid(byCategory.get(otherCategory[0])?.row[3] === true);
   const itemRows = uniqueRows(itemValues, uuid, "duplicateItem");
@@ -146,7 +147,7 @@ function inventory(itemValues, categoryValues) {
     const { row } = item;
     requireValid(row.length === 10 && text(row[1]) && Number.isFinite(row[2]) && row[2] > 0 &&
       typeof row[3] === "string" && Object.hasOwn(units, row[3]) && typeof row[4] === "string" &&
-      (builtIn(row[4]) || uuid(row[4])) &&
+      validCategoryId(row[4]) &&
       typeof row[5] === "boolean" && typeof row[6] === "string" &&
       timestamp(row[7]) && timestamp(row[8]) && typeof row[9] === "boolean");
     const category = byCategory.get(identity(row[4]));
@@ -175,6 +176,18 @@ function initialRows(snapshot) {
   requireValid(validated.items.length === itemValues.length &&
     validated.categories.length === categoryValues.length, "input");
   return { items: itemValues, categories: categoryValues };
+}
+
+function hasAddedCategory(snapshot, row) {
+  const category = snapshot.categories.find(entry => entry.id === identity(row[0]));
+  return category && row.slice(0, 3).every((value, column) => category.row[column] === value);
+}
+
+function hasRemovedCategory(snapshot, categoryId, itemIds) {
+  const category = snapshot.categories.find(entry => entry.id === categoryId);
+  // Rows that have since moved elsewhere or been deleted need no further write.
+  return category?.row[3] === false && !snapshot.items.some(({ id, row }) =>
+    itemIds.has(id) && !row[9] && identity(row[4]) === categoryId);
 }
 
 function planItemUpdate(item, operation) {
@@ -507,6 +520,14 @@ export function shoppingSheets(request, pending, account) {
       requireValid(snapshot.file.ownedByMe && snapshot.file.name === operation.name, "uncertain");
       return { snapshot };
     }
+    if (operation.type === "addCategory") {
+      requireValid(hasAddedCategory(snapshot, operation.row), "uncertain");
+      return { snapshot };
+    }
+    if (operation.type === "removeCategory") {
+      requireValid(hasRemovedCategory(snapshot, operation.categoryId, operation.itemIds), "uncertain");
+      return { snapshot };
+    }
     const items = new Map(snapshot.items.map(item => [item.id, item.row]));
     const targets = operation.targets ?? [{ itemId: operation.itemId, expected: operation.expected }];
     requireValid(targets.every(({ itemId, expected }) => {
@@ -626,6 +647,52 @@ export function shoppingSheets(request, pending, account) {
     }
   }
 
+  async function applyCategoryOperation(operation, snapshot, writeOperation, verifyOnly, writing) {
+    const { id } = writeOperation;
+    const { type, target, changes } = operation;
+    if (pending.operation) return { ...await reconcile(), conflicts: [] };
+    const category = snapshot.categories.find(entry => entry.id === identity(target));
+
+    if (type === "ADD_CATEGORY") {
+      const row = [target, changes.name, changes.is_builtin, changes.active];
+      if (category) {
+        requireValid(hasAddedCategory(snapshot, row), "schema");
+        return { snapshot, conflicts: [] };
+      }
+      requireValid(!verifyOnly, "uncertain");
+      requireValid(snapshot.categories.every((entry, index) => entry.number === index + 2));
+      const result = await writing({ ...writeOperation, type: "addCategory", row },
+        () => request(query(spreadsheet(id) + "/values/Categories!A:D:append", {
+          valueInputOption: "RAW", insertDataOption: "OVERWRITE",
+        }), "POST", { values: [row] }));
+      return { ...result, conflicts: [] };
+    }
+
+    const sourceId = identity(target);
+    if (verifyOnly) {
+      const itemIds = new Set(changes.item_ids.map(identity));
+      requireValid(hasRemovedCategory(snapshot, sourceId, itemIds), "uncertain");
+      return { snapshot, conflicts: [] };
+    }
+    requireValid(category, "schema");
+    if (!category.row[3]) return { snapshot, conflicts: [] };
+    const destination = snapshot.categories.find(entry =>
+      entry.id === identity(changes.destination_id) && entry.row[3]);
+    const destinationId = destination?.row[0] ?? otherCategory[0];
+    const moving = snapshot.items.filter(({ row }) => !row[9] && identity(row[4]) === sourceId);
+    const ranges = [{ range: "Categories!D" + category.number, values: [[false]] }];
+    for (const { number } of moving) {
+      ranges.push(
+        { range: "Items!E" + number, values: [[destinationId]] },
+        { range: "Items!I" + number, values: [[changes.updated_at]] },
+      );
+    }
+    const itemIds = new Set(moving.map(item => item.id));
+    const result = await writing({ ...writeOperation, type: "removeCategory", categoryId: sourceId, itemIds },
+      () => writeValues(id, ranges));
+    return { ...result, conflicts: [] };
+  }
+
   async function applyOperation(id, listId, operation, verifyOnly, writing) {
     requireValid(uuid(listId) && operation?.list_id === listId &&
       operation.account_id === account.id, "wrongAccount");
@@ -635,9 +702,18 @@ export function shoppingSheets(request, pending, account) {
     const add = type === "ADD_ITEM";
     const update = type === "UPDATE_ITEM" || type === "RESTORE_ITEM";
     const remove = type === "DELETE_ITEM";
-    requireValid(uuid(target) && text(operation.operation_id) && (rename ||
-      ((add || update || remove || reset) && timestamp(changes?.updated_at))), "input");
-    if (rename) {
+    const addCategory = type === "ADD_CATEGORY";
+    const removeCategory = type === "REMOVE_CATEGORY";
+    requireValid(text(operation.operation_id) && (removeCategory ? validCategoryId(target) : uuid(target)) &&
+      (rename || addCategory || ((add || update || remove || reset || removeCategory) && timestamp(changes?.updated_at))), "input");
+    if (addCategory) {
+      requireValid(text(changes?.name) && changes.name.length <= 100 &&
+        changes.is_builtin === false && changes.active === true, "input");
+    } else if (removeCategory) {
+      requireValid(target !== otherCategory[0] && base?.active === true && changes.active === false &&
+        validCategoryId(changes.destination_id) && identity(changes.destination_id) !== identity(target) &&
+        Array.isArray(changes.item_ids) && changes.item_ids.every(uuid), "input");
+    } else if (rename) {
       requireValid(listId === target && text(base?.name) && text(changes?.name) &&
         changes.name.length <= 100, "input");
     } else if (reset) {
@@ -659,6 +735,9 @@ export function shoppingSheets(request, pending, account) {
     const snapshot = verifyOnly ? await load(id, listId, false) : await writable(id, listId);
     if (verifyOnly) await assertAccount(request, account);
     const writeOperation = { type: "items", id, listId, sourceId: operation.operation_id };
+    if (addCategory || removeCategory) {
+      return applyCategoryOperation(operation, snapshot, writeOperation, verifyOnly, writing);
+    }
     if (rename) {
       requireValid(snapshot.file.ownedByMe, "readOnly");
       const remote = snapshot.file.name.slice(prefix.length);
@@ -682,9 +761,13 @@ export function shoppingSheets(request, pending, account) {
     const items = new Map(snapshot.items.map(item => [item.id, item]));
     const categoryRows = snapshot.categories.map(category => category.row);
     const checkRows = rows => inventory(rows, categoryRows);
+    const selectedCategory = validCategoryId(changes.category_id)
+      ? snapshot.categories.find(entry => entry.id === identity(changes.category_id)) : undefined;
+    const itemChanges = selectedCategory?.row[3] === false
+      ? { ...changes, category_id: otherCategory[0] } : changes;
 
     if (add) {
-      const row = itemFields.map(field => field === "item_id" ? target : changes[field]);
+      const row = itemFields.map(field => field === "item_id" ? target : itemChanges[field]);
       checkRows([row]);
       const existing = items.get(identity(target));
       if (existing) {
@@ -710,7 +793,7 @@ export function shoppingSheets(request, pending, account) {
       const item = items.get(identity(itemId));
       // A list-wide reset only touches selected items still available to edit.
       if (reset && (!item || item.row[9])) continue;
-      const itemOperation = reset ? { ...operation, target: itemId } : operation;
+      const itemOperation = { ...operation, target: itemId, changes: itemChanges };
       const plan = planItemUpdate(item, itemOperation);
       conflicts.push(...plan.conflicts);
       if (!plan.expected) continue;

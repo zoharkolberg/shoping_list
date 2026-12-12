@@ -25,7 +25,7 @@ export function itemFields(input) {
   const notes = input.notes.trim();
   if (!normalizeName(name) || name.length > 100 || !Number.isFinite(quantity) ||
       quantity <= 0 || notes.length > 500 || !Object.hasOwn(units, input.unit_id) ||
-      !Object.hasOwn(categories, input.category_id)) {
+      typeof input.category_id !== 'string' || !input.category_id) {
     throw new Error('בדקו את שם הפריט, הכמות, היחידה, המחלקה וההערות.');
   }
   return { name, quantity, unit_id: input.unit_id, category_id: input.category_id, notes };

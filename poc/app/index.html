@@ -86,6 +86,7 @@
     <input id="manage-name" name="name" form="manage-form" maxlength="100" required>
     <p id="manage-error" role="alert" hidden></p>
     <div id="manage-sharing"></div>
+    <button id="show-category-management" type="button" hidden>ניהול מחלקות</button>
     <form id="manage-form">
       <div class="actions">
         <button class="primary" type="submit">שמירה</button>
@@ -94,11 +95,27 @@
       <button type="button" id="show-trash">העברה לסל המחזור</button>
     </form>
   </dialog>
+  <dialog id="manage-categories" aria-labelledby="manage-categories-title">
+    <h2 id="manage-categories-title">ניהול מחלקות</h2>
+    <p id="no-removable-categories" hidden>אין מחלקות שאפשר להסיר.</p>
+    <form id="category-removal-form">
+      <p data-removal-control>הפריטים יועברו למחלקת היעד לפני הסרת המחלקה.</p>
+      <label data-removal-control for="remove-category-source">מחלקה להסרה</label>
+      <select data-removal-control id="remove-category-source" name="source" required></select>
+      <label data-removal-control for="remove-category-destination">מחלקת יעד</label>
+      <select data-removal-control id="remove-category-destination" name="destination" required></select>
+      <p id="category-removal-error" role="alert" hidden></p>
+      <div class="actions">
+        <button data-removal-control>העברה והסרה</button>
+        <button type="button" data-close="manage-categories">סגירה</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="cloud-dialog" aria-labelledby="cloud-title">
     <h2 id="cloud-title">Google Drive</h2>
     <section id="cloud-panel">
       <p id="cloud-account"></p>
-      <p id="cloud-explanation">החיבור מזהה את החשבון ומאפשר גישה ב־Google Drive לגיליונות ששמרתם או בחרתם באפליקציה. בעת שמירה נשלחים פרטי הרשימה לגיליון בחשבון המחובר.</p>
+      <p id="cloud-explanation">לאחר התחברות ל־Google, רשימה מקומית שנפתחת נשמרת ב־Drive של החשבון המחובר. הפריטים והמחלקות מסונכרנים באותו גיליון.</p>
       <p id="cloud-status" role="status" hidden></p>
       <p id="cloud-error" role="alert" hidden></p>
       <div id="cloud-login" class="cloud-actions">

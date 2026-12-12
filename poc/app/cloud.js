@@ -267,29 +267,31 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
 
   function saveList(listId) {
     const current = needSession();
-    return exclusive(listId, async () => {
-      const accountId = currentAccount(current);
-      const existing = await cloudSnapshot(db, listId, accountId);
-      if (existing?.list?.spreadsheet_id) return existing.list;
-      if (current.pending.operation && current.pending.operation.listId !== listId) throw new SheetsError('pending');
-      const { snapshot, retry } = await beginCloudSave(db, listId, accountId);
-      let result;
-      try {
-        result = current.pending.operation
-          ? await current.sheets.reconcile()
-          : await current.sheets.createFromSnapshot(snapshot, { verifyOnly: retry });
-      } catch (error) {
-        if (!retry && !current.pending.operation && (knownNotWritten(error) || ['input', 'duplicateList'].includes(error.code))) {
-          await clearCloudSave(db, listId, accountId);
-        }
-        throw error;
+    return exclusive(listId, () => saveListSnapshot(current, listId));
+  }
+
+  async function saveListSnapshot(current, listId) {
+    const accountId = currentAccount(current);
+    const existing = await cloudSnapshot(db, listId, accountId);
+    if (existing?.list?.spreadsheet_id) return existing.list;
+    if (current.pending.operation && current.pending.operation.listId !== listId) throw new SheetsError('pending');
+    const { snapshot, retry } = await beginCloudSave(db, listId, accountId);
+    let result;
+    try {
+      result = current.pending.operation
+        ? await current.sheets.reconcile()
+        : await current.sheets.createFromSnapshot(snapshot, { verifyOnly: retry });
+    } catch (error) {
+      if (!retry && !current.pending.operation && (knownNotWritten(error) || ['input', 'duplicateList'].includes(error.code))) {
+        await clearCloudSave(db, listId, accountId);
       }
-      currentAccount(current);
-      const remote = cloudListSnapshot(result.snapshot, accountId);
-      const list = await bindCloudList(db, listId, accountId, remote, { initialSequence: snapshot.list.sequence });
-      onChange(listId);
-      return list;
-    });
+      throw error;
+    }
+    currentAccount(current);
+    const remote = cloudListSnapshot(result.snapshot, accountId);
+    const list = await bindCloudList(db, listId, accountId, remote, { initialSequence: snapshot.list.sequence });
+    onChange(listId);
+    return list;
   }
 
   function withSharedList(listId, action) {
@@ -396,8 +398,15 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
     return exclusive(listId, async () => {
       const accountId = currentAccount(current);
       const data = await cloudSnapshot(db, listId, accountId);
+      if (!data || data.list.cloud_blocked || data.list.trashed_at) return;
       const id = data?.list?.spreadsheet_id;
-      if (!id || data.list.cloud_blocked) return;
+      if (!id) {
+        if (data.list.owned_by_me) {
+          await saveListSnapshot(current, listId);
+          onStatus({ listId, message: 'הרשימה נשמרה ב־Google Drive.' });
+        }
+        return;
+      }
       let remote;
       try {
         remote = await current.sheets.load(id, listId);
