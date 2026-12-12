@@ -200,7 +200,7 @@ function syntheticCloud() {
         delete window.deliverToken;
         callback({ access_token, scope, expires_in: 3600 });
       }, [account, scope]);
-      if (staysOpen) await expect(page.locator('#cloud-dialog')).toContainText(account.toLowerCase() + '@gmail.com');
+      if (staysOpen) await expect(page.locator('#cloud-account')).toContainText(account.toLowerCase() + '@gmail.com');
     }
     async function pick(id) {
       await page.waitForFunction(() => typeof window.deliverPicker === 'function');
@@ -223,11 +223,11 @@ async function createList(page) {
 
 async function manageCloud(page) {
   await page.locator('#manage-list').click();
-  await page.locator('#manage-cloud').click();
+  await expect(page.locator('#manage #cloud-panel')).toBeVisible();
 }
 
 async function closeCloud(page) {
-  await page.locator('[data-close=cloud-dialog]').click();
+  await page.locator('dialog[open] [data-close]').click();
 }
 
 async function share(page, role) {
@@ -283,7 +283,7 @@ test('a lost Drive create response blocks a blank spreadsheet after reload', asy
   await connect();
   await page.locator('#cloud-save').click();
   await expect(page.locator('#cloud-error')).toBeVisible();
-  await expect(page.locator('#manage-share-link')).toBeHidden();
+  await expect(page.locator('#cloud-save')).toBeVisible();
   assert.equal(driveCreates(cloud.calls).length, 1);
   assert.equal(created.meta.appProperties.initialization_status, 'initializing');
   assert.deepEqual(created.values, {});
@@ -307,7 +307,7 @@ test('a lost response after the first Sheets write recovers the same file after 
   await manageCloud(page);
   await connect();
   await page.locator('#cloud-save').click();
-  await expect(page.locator('#manage-share-link')).toBeVisible();
+  await expect(page.locator('#cloud-status')).toHaveText('הרשימה נשמרה ב־Google Drive.');
   assert.equal(driveCreates(cloud.calls).length, 1);
   assert.equal(created.meta.appProperties.initialization_status, 'ready');
 });
@@ -332,12 +332,8 @@ test('two isolated Google profiles share and edit one Drive list with synthetic 
   assert.equal(created.values.Items[1][1], itemName);
   assert.equal(created.meta.appProperties.list_id, created.values.Metadata.find(row => row[0] === 'list_id')[1]);
   assert.deepEqual(owner.contactsQueries, []);
-  await owner.page.evaluate(() => {
-    navigator.share = async ({ url }) => { window.sharedAppUrl = url; };
-  });
-  await owner.page.locator('#manage-share-link').click();
-  const invite = await owner.page.evaluate(() => window.sharedAppUrl);
-  assert.equal(invite, app + '#invite=' + created.id);
+  await expect(owner.page.locator('#manage').getByRole('button', { name: 'שיתוף קישור לרשימה' })).toHaveCount(0);
+  const invite = app + '#invite=' + created.id;
   await closeCloud(owner.page);
   await changeQuantity(owner.page, 2);
   await expect.poll(() => created.values.Items[1][2]).toBe(2);
