@@ -851,3 +851,23 @@ test('purchase toggles, removal undo and reset persist across reload', async (t)
   assert.equal(after.operations.filter((op) => op.type === 'RESET_COMPLETED').length, 1);
   assert.ok(after.items.every((item) => !item.completed && !item.deleted));
 });
+
+test('deleting checked items leaves open items and persists across reload', async (t) => {
+  const { page } = await setup(t);
+  await create(page);
+  for (const name of ['מלפפון', 'אגס', 'תפוח']) await add(page, name);
+  for (const name of ['מלפפון', 'אגס']) {
+    await page.getByRole('checkbox', { name: 'נרכש: ' + name, exact: true }).click();
+  }
+  await page.locator('#purchased-count').click();
+  await page.locator('#delete-purchased').click();
+  await page.locator('#reset-form').getByRole('button', { name: 'ביטול' }).click();
+  await page.locator('#delete-purchased').click();
+  await page.locator('#reset-form').getByRole('button', { name: 'מחיקה', exact: true }).click();
+  await page.locator('#shopping-progress', { hasText: 'נרכשו 0 מתוך 1' }).waitFor();
+  await page.reload();
+  await page.getByRole('button', { name: 'עריכת תפוח' }).waitFor();
+  const state = await snapshot(page);
+  assert.deepEqual(state.items.filter(item => !item.deleted).map(item => item.name), ['תפוח']);
+  assert.equal(state.operations.filter(op => op.type === 'DELETE_ITEM').length, 2);
+});

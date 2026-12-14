@@ -1,5 +1,5 @@
 import {
-  addItem, browseLists, createList, deleteTrashedList, openDatabase, removeCategory, removeItem, renameList, reopen,
+  addItem, browseLists, createList, deleteTrashedList, openDatabase, removeCategory, removeItem, removePurchased, renameList, reopen,
   resetPurchased, restoreList, setItemCompleted, trashList, undoRemoveItem, updateItem,
 } from './db.js';
 import { categories, units } from './catalog.js';
@@ -291,7 +291,9 @@ function renderList(snapshot) {
   const active = items.filter((item) => !item.completed);
   const completed = items.filter((item) => item.completed);
   byId('shopping-progress').textContent = 'נרכשו ' + completed.length + ' מתוך ' + items.length;
-  byId('reset-purchased').hidden = !completed.length || current.list.can_edit === false;
+  const hidePurchasedActions = !completed.length || current.list.can_edit === false;
+  byId('reset-purchased').hidden = hidePurchasedActions;
+  byId('delete-purchased').hidden = hidePurchasedActions;
   renderGroups(byId('active'), active);
   if (!active.length) byId('active').append(element('p', 'אין פריטים פתוחים.'));
   renderGroups(byId('completed'), completed);
@@ -612,20 +614,34 @@ function offerRemovalUndo(item, operationId) {
   setTimeout(() => feedback.remove(), 5000);
 }
 
-byId('reset-purchased').addEventListener('click', () => {
+function confirmPurchasedAction(remove) {
   const itemIds = current.items.filter((item) => item.completed && !item.deleted).map((item) => item.item_id);
   if (!itemIds.length) return;
-  resetSelection = { listId: current.list.list_id, itemIds };
-  byId('reset-description').textContent = 'להחזיר לרשימה את הפריטים שנרכשו (' + itemIds.length + ')?';
+  resetSelection = { listId: current.list.list_id, itemIds, remove };
+  byId('reset-title').textContent = remove ? 'מחיקת מסומנים' : 'איפוס סימוני רכישה';
+  byId('reset-confirm').textContent = remove ? 'מחיקה' : 'החזרה לרשימה';
+  byId('reset-description').textContent = remove
+    ? 'למחוק את הפריטים שסומנו כנרכשו (' + itemIds.length + ')?'
+    : 'להחזיר לרשימה את הפריטים שנרכשו (' + itemIds.length + ')?';
   showError('reset-error');
   resetDialog.showModal();
-});
+}
+
+byId('reset-purchased').addEventListener('click', () => confirmPurchasedAction(false));
+byId('delete-purchased').addEventListener('click', () => confirmPurchasedAction(true));
 
 lock(byId('reset-form'), async () => {
-  const { listId, itemIds } = resetSelection;
-  const { ok } = await commit(() => resetPurchased(db, listId, itemIds, accountId()), 'reset-error');
+  const { listId, itemIds, remove } = resetSelection;
+  let removed = [];
+  const { ok } = await commit(async () => {
+    if (remove) removed = await removePurchased(db, listId, itemIds, accountId());
+    else await resetPurchased(db, listId, itemIds, accountId());
+  }, 'reset-error');
   if (ok) {
     resetDialog.close();
+    if (current?.list.list_id === listId) {
+      for (const { item, operationId } of removed) offerRemovalUndo(item, operationId);
+    }
     byId('purchased-count').focus();
   }
 });

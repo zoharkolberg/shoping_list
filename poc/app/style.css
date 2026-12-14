@@ -182,7 +182,7 @@ dialog::backdrop { background: #102a23a6; }
 }
 #removal-feedback span { min-inline-size: 0; overflow-wrap: anywhere; }
 #removal-feedback button { background: var(--paper); }
-#reset-purchased { margin-block-end: .5rem; }
+#reset-purchased, #delete-purchased { margin-block-end: .5rem; }
 #remove-item, #show-trash, #trash-form button:not([data-close]),
 .delete-trashed-list, #delete-list-form button:not([data-close]) { background: #fae8df; color: #803a24; }
 @media (max-width: 23rem) {
