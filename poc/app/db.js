@@ -434,16 +434,32 @@ export function removeCategory(db, listId, sourceId, destinationId, accountId = 
   }, ['categories', 'list_vocabulary']);
 }
 
+function markItemDeleted(tx, list, item, updated_at) {
+  tx.objectStore('items').put({ ...item, deleted: true, updated_at });
+  return enqueue(tx, list, 'DELETE_ITEM', item.item_id,
+    { deleted: false, updated_at: item.updated_at }, { deleted: true, updated_at });
+}
+
+export function removePurchased(db, listId, itemIds, accountId = ACCOUNT) {
+  const selected = new Set(itemIds);
+  return changeList(db, listId, accountId, (tx, read, done, list) => {
+    const items = tx.objectStore('items').index('list');
+    read(items.getAll(listKey(listId, list.account_id)), entries => {
+      const updated_at = new Date().toISOString();
+      const purchased = entries.filter(item => selected.has(item.item_id) && item.completed && !item.deleted);
+      done(purchased.map((item, offset) => ({
+        item, operationId: markItemDeleted(tx, { ...list, sequence: list.sequence + offset }, item, updated_at),
+      })));
+    });
+  });
+}
+
 export function removeItem(db, listId, itemId, accountId = ACCOUNT) {
   return changeList(db, listId, accountId, (tx, read, done, list) => {
     const items = tx.objectStore('items');
     read(items.get([...listKey(listId, list.account_id), itemId]), (item) => {
       if (!item || item.deleted) throw new Error('הפריט אינו זמין.');
-      const updated_at = new Date().toISOString();
-      items.put({ ...item, deleted: true, updated_at });
-      const operationId = enqueue(tx, list, 'DELETE_ITEM', itemId,
-        { deleted: false, updated_at: item.updated_at }, { deleted: true, updated_at });
-      done(operationId);
+      done(markItemDeleted(tx, list, item, new Date().toISOString()));
     });
   });
 }
