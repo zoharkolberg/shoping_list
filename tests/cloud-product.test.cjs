@@ -167,10 +167,7 @@ function syntheticCloud() {
           emailAddresses: [{ value: 'b@gmail.com' }, { value: 'b@example.test' }] } }],
       } : {} });
     });
-    let configured = false;
-    await context.route(app + 'picker-config.json', route => configured
-      ? route.fulfill({ json: { apiKey: 'AIza' + 'a'.repeat(35) } })
-      : route.fulfill({ status: 404 }));
+    await context.route(app + 'picker-config.json', route => route.fulfill({ status: 404 }));
     await context.route('https://apis.google.com/js/api.js', route => route.fulfill({
       contentType: 'text/javascript',
       body: `
@@ -218,7 +215,10 @@ function syntheticCloud() {
       pickerAccess.add(id);
       await page.evaluate(id => window.deliverPicker({ action: 'picked', docs: [{ id }] }), id);
     }
-    return { context, page, connect, pick, contactsQueries, authorizeFile: id => pickerAccess.add(id), configurePicker: () => { configured = true; } };
+    const configurePicker = () => page.evaluate(key => {
+      document.querySelector('meta[name="google-picker-key"]').content = key;
+    }, 'AIza' + 'a'.repeat(35));
+    return { context, page, connect, pick, contactsQueries, authorizeFile: id => pickerAccess.add(id), configurePicker };
   }
   return { files, calls, hooks, profile };
 }
@@ -350,7 +350,7 @@ test('two isolated Google profiles share and edit one Drive list with synthetic 
   await expect(invited.page.locator('#cloud-config')).toHaveCount(0);
   await invited.connect({ staysOpen: false });
   await expect(invited.page.locator('#cloud-error')).toContainText('טרם הוגדר');
-  invited.configurePicker();
+  await invited.configurePicker();
   await invited.page.locator('#cloud-open').click();
   await invited.pick(created.id);
   assert.equal(await invited.page.evaluate(() => window.pickerTarget), created.id);

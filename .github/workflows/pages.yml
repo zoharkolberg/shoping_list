@@ -38,6 +38,13 @@ jobs:
           if key:
               if not re.fullmatch(r"AIza[A-Za-z0-9_-]{35}", key):
                   raise SystemExit("Invalid PICKER_BROWSER_KEY format")
+              entry = pathlib.Path("_site/poc/app/index.html")
+              html = entry.read_text(encoding="utf-8")
+              marker = '<meta name="google-picker-key" content="">'
+              if html.count(marker) != 1:
+                  raise SystemExit("Picker metadata placeholder is missing or duplicated")
+              entry.write_text(html.replace(marker, f'<meta name="google-picker-key" content="{key}">'),
+                               encoding="utf-8")
               pathlib.Path("_site/poc/app/picker-config.json").write_text(
                   json.dumps({"apiKey": key}), encoding="utf-8")
           PY
