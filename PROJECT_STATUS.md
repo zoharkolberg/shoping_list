@@ -2,6 +2,10 @@
 
 עודכן ב־14 בדצמבר 2026. **גרסת הפיילוט לשמירה ושיתוף ב־Drive זמינה לבדיקת הבעלים באייפון ובאנדרואיד.**
 
+## מעטפת 29 — חשבון Google במסך הראשי
+
+[PR #36](https://github.com/zoharkolberg/shoping_list/pull/36) מוזג ו[פורסם](https://github.com/zoharkolberg/shoping_list/actions/runs/49350332699). הכפתור מציג את שם החשבון המחובר, או אימייל כשאין שם זמין, וחוזר ל־Log In עם תפוגת החיבור. שש בדיקות מוצר מקומיות ובדיקות Chromium ב־CI עברו. מעטפת 29 והכפתור אומתו ב־Pages. בדיקה בחשבון חי ממתינה.
+
 ## מעטפת 28 — קישור ישיר ורשימות משותפות
 
 הבעלים אישר קישור ייעודי לפתיחה ראשונה ואזור **רשימות משותפות** עם שם הבעלים כשזמין. המימוש במעטפת 28 נמצא ב־[PR #35](https://github.com/zoharkolberg/shoping_list/pull/35). [מעטפת 28 פורסמה](https://github.com/zoharkolberg/shoping_list/actions/runs/49348983080). אומתו הקישור, אזור הרשימות המשותפות ותצורת Picker בדף הפעיל. 82 בדיקות מקומיות ו־[CI](https://github.com/zoharkolberg/shoping_list/actions/runs/49348548641) עברו. בדיקת קישור חדש ושני בעלי רשימות ב־Google חי עדיין פתוחה.
