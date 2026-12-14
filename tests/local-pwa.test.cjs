@@ -865,6 +865,7 @@ test('deleting checked items leaves open items and persists across reload', asyn
   await page.locator('#delete-purchased').click();
   await page.locator('#reset-form').getByRole('button', { name: 'מחיקה', exact: true }).click();
   await page.locator('#shopping-progress', { hasText: 'נרכשו 0 מתוך 1' }).waitFor();
+  assert.equal(await page.locator('#removal-feedback > *').count(), 0);
   await page.reload();
   await page.getByRole('button', { name: 'עריכת תפוח' }).waitFor();
   const state = await snapshot(page);

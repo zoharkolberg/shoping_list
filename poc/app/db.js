@@ -447,9 +447,9 @@ export function removePurchased(db, listId, itemIds, accountId = ACCOUNT) {
     read(items.getAll(listKey(listId, list.account_id)), entries => {
       const updated_at = new Date().toISOString();
       const purchased = entries.filter(item => selected.has(item.item_id) && item.completed && !item.deleted);
-      done(purchased.map((item, offset) => ({
-        item, operationId: markItemDeleted(tx, { ...list, sequence: list.sequence + offset }, item, updated_at),
-      })));
+      purchased.forEach((item, offset) => {
+        markItemDeleted(tx, { ...list, sequence: list.sequence + offset }, item, updated_at);
+      });
     });
   });
 }
