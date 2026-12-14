@@ -18,7 +18,7 @@ test.after(async () => browser?.close());
 function syntheticCloud() {
   const files = new Map();
   const calls = [];
-  const hooks = { abortAfterCreate: false, abortAfterValues: false, abortAfterPermissionDelete: false };
+  const hooks = { abortAfterCreate: false, abortAfterValues: false, blockValuesReads: false, abortAfterPermissionDelete: false };
 
   async function google(route, pickerAccess) {
     const request = route.request();
@@ -109,6 +109,7 @@ function syntheticCloud() {
       return reply({});
     }
     if (operation === 'values:batchGet') {
+      if (hooks.blockValuesReads) return reply({}, 503);
       const valueRanges = url.searchParams.getAll('ranges').map(name => ({
         values: file.values[name.replace(/^'|'$/g, '')],
       }));
@@ -128,6 +129,8 @@ function syntheticCloud() {
       }
       if (hooks.abortAfterValues) {
         hooks.abortAfterValues = false;
+        // Keep background retries from completing until this test reconnects after reload.
+        hooks.blockValuesReads = true;
         return route.abort('failed');
       }
       return reply({});
@@ -310,6 +313,7 @@ test('a lost response after the first Sheets write recovers the same file after 
   assert.equal(created.meta.appProperties.initialization_status, 'initializing');
 
   await page.reload();
+  cloud.hooks.blockValuesReads = false;
   await manageCloud(page);
   await connect();
   await expect(page.locator('#cloud-status')).toHaveText('הרשימה שמורה ב־Google Drive.');
