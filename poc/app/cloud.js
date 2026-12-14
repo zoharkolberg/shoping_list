@@ -182,7 +182,9 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
     if (typeof identity?.sub !== 'string' || !identity.sub.trim() ||
         typeof identity.email !== 'string' || !identity.email.trim() || identity.email_verified === false) throw new SheetsError('identityFailed');
     if (attempt !== current) throw new SheetsError('stale');
-    current.account = { id: identity.sub, sub: identity.sub, email: identity.email };
+    current.account = { id: identity.sub, sub: identity.sub, email: identity.email,
+      name: typeof identity.name === 'string' ? identity.name.trim() : '',
+    };
     current.request = request;
     current.pending = {};
     current.sheets = shoppingSheets(request, current.pending, current.account);
