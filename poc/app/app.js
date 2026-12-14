@@ -690,7 +690,14 @@ function cloudStatus(message) {
   status.hidden = !message;
 }
 
+function renderAccountLabel() {
+  const account = cloud.account();
+  byId('cloud-settings-label').textContent = account && !account.offline
+    ? account.name || account.email : 'Log In';
+}
+
 function renderCloudDialog() {
+  renderAccountLabel();
   const account = cloud.account();
   const connected = Boolean(account && !account.offline);
   const bound = Boolean(cloudList?.spreadsheet_id);
@@ -930,6 +937,7 @@ async function start() {
         }
       },
       onStatus: ({ listId, message, error }) => {
+        renderAccountLabel();
         if (cloudPanel.closest('dialog').open && !byId('manage-name').disabled) renderCloudDialog();
         if (listId !== current?.list.list_id) return;
         const notice = byId('cloud-notice');

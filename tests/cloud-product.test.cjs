@@ -160,7 +160,7 @@ function syntheticCloud() {
     }));
     await context.route('https://openidconnect.googleapis.com/v1/userinfo', route => {
       const person = route.request().headers().authorization.replace(/^Bearer /, '');
-      return route.fulfill({ json: { sub: person, email: person.toLowerCase() + '@gmail.com' } });
+      return route.fulfill({ json: { sub: person, email: person.toLowerCase() + '@gmail.com', name: person === 'A' ? 'שם לדוגמה' : undefined } });
     });
     const contactsQueries = [];
     await context.route('https://people.googleapis.com/v1/people:searchContacts?*', route => {
@@ -473,6 +473,19 @@ test('list management shows direct participants and verifies targeted revocation
   await expect(page.locator('#cloud-status')).toHaveText('השיתוף בוטל.');
   await expect(page.locator('#cloud-participants-status')).toHaveText('אין משתמשים שהרשימה שותפה איתם ישירות.');
   assert.deepEqual(file.permissions.map(({ id }) => id), ['owner', 'group']);
+});
+
+test('the home account button shows the connected name and resets when the session expires', async t => {
+  const { page, connect } = await syntheticCloud().profile(t, 'A');
+  await page.clock.install();
+  const account = page.locator('#cloud-settings');
+  await expect(account).toHaveText('Log In');
+  await account.click();
+  await connect();
+  await closeCloud(page);
+  await expect(account).toHaveText('שם לדוגמה');
+  await page.clock.fastForward(3600001);
+  await expect(account).toHaveText('Log In');
 });
 
 test('automatically saves an open list and syncs editor department changes in the same Drive file', async t => {
