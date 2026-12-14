@@ -12,6 +12,7 @@ export function cloudListSnapshot(snapshot, accountId) {
       list_type: metadata.get('list_type'),
       created_at: metadata.get('created_at'),
       owned_by_me: file.ownedByMe,
+      owner_name: typeof file.owners?.[0]?.displayName === 'string' ? file.owners[0].displayName.trim() : '',
       can_edit: file.capabilities.canEdit,
       can_share: file.capabilities.canShare === true,
       cache_ready: true,

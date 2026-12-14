@@ -5,7 +5,7 @@ const sheets = "https://sheets.googleapis.com/v4/spreadsheets";
 const mime = "application/vnd.google-apps.spreadsheet";
 const prefix = "[Shopping List POC] ";
 const properties = { app_type: "shopping_list", schema_version: "1" };
-const fields = "id,name,mimeType,trashed,ownedByMe,shared,writersCanShare,capabilities(canEdit,canShare),appProperties";
+const fields = "id,name,mimeType,trashed,ownedByMe,owners(displayName),shared,writersCanShare,capabilities(canEdit,canShare),appProperties";
 const schemas = {
   Items: ["item_id", "name", "quantity", "unit_id", "category_id", "completed", "notes",
     "created_at", "updated_at", "deleted"],
