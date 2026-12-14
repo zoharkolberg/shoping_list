@@ -61,12 +61,15 @@ function persist(key, value) {
 }
 
 async function loadPickerConfiguration(signal) {
-  const url = new URL('./picker-config.json', import.meta.url);
+  const projectNumber = defaultClient.split('-')[0];
   try {
+    const pageKey = document.querySelector('meta[name="google-picker-key"]')?.content;
+    if (pageKey) return pickerConfiguration(projectNumber, pageKey);
+    const url = new URL('./picker-config.json', import.meta.url);
     const response = await fetch(url, { cache: 'no-store', credentials: 'same-origin', redirect: 'error', signal });
     if (!response.ok) throw new Error();
     const { apiKey } = await response.json();
-    return pickerConfiguration(defaultClient.split('-')[0], apiKey);
+    return pickerConfiguration(projectNumber, apiKey);
   } catch {
     throw new SheetsError(signal.aborted ? 'stale' : 'pickerConfig');
   }
