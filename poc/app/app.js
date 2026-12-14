@@ -632,16 +632,12 @@ byId('delete-purchased').addEventListener('click', () => confirmPurchasedAction(
 
 lock(byId('reset-form'), async () => {
   const { listId, itemIds, remove } = resetSelection;
-  let removed = [];
   const { ok } = await commit(async () => {
-    if (remove) removed = await removePurchased(db, listId, itemIds, accountId());
+    if (remove) await removePurchased(db, listId, itemIds, accountId());
     else await resetPurchased(db, listId, itemIds, accountId());
   }, 'reset-error');
   if (ok) {
     resetDialog.close();
-    if (current?.list.list_id === listId) {
-      for (const { item, operationId } of removed) offerRemovalUndo(item, operationId);
-    }
     byId('purchased-count').focus();
   }
 });
