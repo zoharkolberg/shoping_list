@@ -37,6 +37,10 @@
         <span id="share-app-status" role="status"></span>
       </div>
       <ul id="saved-lists" class="list-overview"></ul>
+      <section id="shared-lists-section" aria-labelledby="shared-lists-title" hidden>
+        <h2 id="shared-lists-title">רשימות משותפות</h2>
+        <ul id="shared-lists" class="list-overview"></ul>
+      </section>
       <form id="create" class="card">
         <label for="list-name">שם הרשימה</label>
         <input id="list-name" name="name" maxlength="100" required placeholder="למשל, קניות לשבת">
@@ -142,6 +146,7 @@
           <option value="writer">עורך</option>
         </select>
         <button class="primary" id="cloud-share" type="submit">שיתוף הרשימה</button>
+        <button id="share-list-link" type="button" hidden>שיתוף קישור לרשימה</button>
       </form>
       <button id="cloud-save" type="button" hidden>שמירה ב־Google Drive</button>
     </section>

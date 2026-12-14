@@ -61,7 +61,7 @@ main { padding-block: .45rem max(1.2rem, env(safe-area-inset-bottom)); }
 #notice { color: var(--muted); font-size: .82rem; margin: 0 0 .3rem; }
 #notice:empty { margin: 0; }
 [role="alert"] { color: #912d29; }
-.card, dialog, #saved-lists li, .group ul {
+.card, dialog, .list-overview li, .group ul {
   border: 1px solid var(--line);
   border-radius: .85rem;
   background: var(--paper);
@@ -78,9 +78,9 @@ dialog { padding: 1rem; }
   justify-content: space-between;
   gap: .4rem;
 }
-#saved-lists li { margin-block-end: .4rem; padding: .3rem .45rem; border-inline-start: .2rem solid #80a885; }
+.list-overview li { margin-block-end: .4rem; padding: .3rem .45rem; border-inline-start: .2rem solid #80a885; }
 .list-overview li > :first-child { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
-#saved-lists button:first-child { text-align: start; background: transparent; border: 0; font-size: 1.05rem; }
+.list-overview button:first-child { text-align: start; background: transparent; border: 0; font-size: 1.05rem; }
 .list-overview span, .item span { display: block; color: var(--muted); font-size: .85rem; font-weight: 400; }
 #trash, #purchased { margin-block-start: .55rem; padding-block: 0; }
 #trashed-lists li { border-block-start: 1px solid var(--line); padding-block: .3rem; }

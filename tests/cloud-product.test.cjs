@@ -44,6 +44,7 @@ function syntheticCloud() {
       return {
         ...file.meta, id: file.id, ownedByMe, trashed: false, shared: file.permissions.length > 1,
         capabilities: { canEdit: ownedByMe || role === 'writer', canShare: ownedByMe },
+        owners: [{ displayName: file.owner === 'A' ? 'בעלים לדוגמה' : 'בעלים נוספים' }],
         appProperties: ownedByMe ? file.meta.appProperties : undefined,
       };
     }
@@ -342,8 +343,9 @@ test('two isolated Google profiles share and edit one Drive list with synthetic 
   assert.equal(created.values.Items[1][1], itemName);
   assert.equal(created.meta.appProperties.list_id, created.values.Metadata.find(row => row[0] === 'list_id')[1]);
   assert.deepEqual(owner.contactsQueries, []);
-  await expect(owner.page.locator('#manage').getByRole('button', { name: 'שיתוף קישור לרשימה' })).toHaveCount(0);
-  const invite = app + '#invite=' + created.id;
+  await owner.page.locator('#share-list-link').click();
+  const invite = await owner.page.evaluate(() => window.sharedAppUrl);
+  assert.equal(invite, app + '#invite=' + created.id);
   await closeCloud(owner.page);
   await changeQuantity(owner.page, 2);
   await expect.poll(() => created.values.Items[1][2]).toBe(2);
@@ -365,11 +367,23 @@ test('two isolated Google profiles share and edit one Drive list with synthetic 
 
   const returning = await cloud.profile(t, 'B');
   returning.authorizeFile(created.id);
+  const second = structuredClone(created);
+  second.id = 'synthetic-second-owner';
+  second.owner = 'C';
+  const secondListId = '184fe5b1-75c7-471b-b024-6f8b3a3df84e';
+  second.meta.appProperties.list_id = secondListId;
+  second.values.Metadata.find(row => row[0] === 'list_id')[1] = secondListId;
+  cloud.files.set(second.id, second);
+  returning.authorizeFile(second.id);
   await returning.page.locator('#cloud-settings').click();
   await returning.connect();
   await expect(returning.page.locator('#cloud-status')).toContainText('זמינות במסך הראשי');
   await closeCloud(returning.page);
-  await expect(returning.page.locator('#saved-lists')).toContainText(listName);
+  await expect(returning.page.locator('#saved-lists')).not.toContainText(listName);
+  await expect(returning.page.locator('#shared-lists')).toContainText(listName);
+  const shared = returning.page.locator('#shared-lists');
+  await expect(shared.getByRole('button', { name: 'פתיחת ' + listName + ' · בעלים לדוגמה' })).toHaveCount(1);
+  await expect(shared.getByRole('button', { name: 'פתיחת ' + listName + ' · בעלים נוספים' })).toHaveCount(1);
   assert.equal(await returning.page.evaluate(() => window.deliverPicker), undefined);
 
 

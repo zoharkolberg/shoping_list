@@ -215,6 +215,8 @@ function renderOverview(lists) {
   byId('heading').textContent = 'הרשימות שלי';
 
   const active = byId('saved-lists');
+  const shared = byId('shared-lists');
+  shared.replaceChildren();
   const trashed = byId('trashed-lists');
   active.replaceChildren();
   trashed.replaceChildren();
@@ -242,13 +244,16 @@ function renderOverview(lists) {
       continue;
     }
     const open = listButton(list.name, () => navigate(list.list_id));
-    open.setAttribute('aria-label', 'פתיחת ' + list.name);
+    const owner = !list.owned_by_me ? list.owner_name : '';
+    open.setAttribute('aria-label', 'פתיחת ' + list.name + (owner ? ' · ' + owner : ''));
+    if (owner) open.append(element('span', 'בעלות: ' + owner));
     open.append(element('span', `${list.openCount} פתוחים · ${list.completedCount} נרכשו`));
     const manage = listButton('ניהול', () => openManage(list));
     manage.setAttribute('aria-label', 'ניהול ' + list.name);
     row.append(open, manage);
-    active.append(row);
+    (list.owned_by_me ? active : shared).append(row);
   }
+  byId('shared-lists-section').hidden = !shared.childElementCount;
   byId('trash').hidden = !trashed.childElementCount;
   byId('trash-count').textContent = `סל המחזור (${trashed.childElementCount})`;
 }
@@ -701,6 +706,7 @@ function renderCloudDialog() {
   byId('cloud-open').hidden = !connected || Boolean(cloudList);
   byId('cloud-save').hidden = !connected || !cloudList?.owned_by_me || bound;
   cloudShare.hidden = !cloudList?.owned_by_me || cloudList.can_share === false;
+  byId('share-list-link').hidden = !managing || !bound || cloudShare.hidden;
   byId('cloud-participants').hidden = !managing || !connected || !bound || cloudShare.hidden;
   dialog.setAttribute('aria-busy', String(cloudBusy));
   for (const control of dialog.querySelectorAll('button, input, select')) control.disabled = cloudBusy;
@@ -849,8 +855,7 @@ async function openCloudList(fileId) {
 }
 
 byId('cloud-open').addEventListener('click', () => void cloudAction(() => openCloudList(invitedFile())));
-async function shareAppLink(title) {
-  const url = new URL('./', location.href);
+async function shareLink(title, url = new URL('./', location.href), copiedMessage = 'הקישור לאפליקציה הועתק.') {
   if (navigator.share) {
     try {
       await navigator.share({ title, url: url.href });
@@ -860,16 +865,30 @@ async function shareAppLink(title) {
     }
   }
   await navigator.clipboard.writeText(url.href);
-  return 'הקישור לאפליקציה הועתק.';
+  return copiedMessage;
 }
 
 byId('share-app').addEventListener('click', async () => {
   const status = byId('share-app-status');
   status.textContent = '';
   try {
-    status.textContent = await shareAppLink('רשימת קניות');
+    status.textContent = await shareLink('רשימת קניות');
   } catch {
     showError('error', new Error('לא ניתן לשתף את הקישור. אפשר להעתיק את כתובת האפליקציה משורת הכתובת.'));
+  }
+});
+byId('share-list-link').addEventListener('click', async () => {
+  const list = cloudList;
+  if (!list?.spreadsheet_id || !list.owned_by_me || list.can_share === false) return;
+  const url = new URL('./', location.href);
+  url.hash = 'invite=' + list.spreadsheet_id;
+  showError('cloud-error');
+  const stillOpen = () => manageDialog.open && cloudList?.list_id === list.list_id;
+  try {
+    const message = await shareLink(list.name, url, 'הקישור לרשימה הועתק.');
+    if (message && stillOpen()) cloudStatus(message);
+  } catch {
+    if (stillOpen()) showError('cloud-error', new Error('לא ניתן לשתף את הקישור לרשימה.'));
   }
 });
 const recipientInput = byId('cloud-recipient');
