@@ -251,7 +251,8 @@ test('Hebrew product suggestions add immediately with editable quantity and cata
 
   await input.fill('תפוחים');
   await menu.getByRole('option', { name: 'תפוח', exact: true }).tap();
-  const editApple = page.getByRole('button', { name: 'עריכת תפוח', exact: true });
+  const recent = page.getByRole('region', { name: 'פריטים שנוספו עכשיו' });
+  const editApple = recent.getByRole('button', { name: 'עריכת תפוח', exact: true });
   await editApple.waitFor();
   assert.equal(await input.inputValue(), '');
   assert.equal(await input.getAttribute('aria-expanded'), 'false');
@@ -274,6 +275,7 @@ test('Hebrew product suggestions add immediately with editable quantity and cata
   await input.press('Enter');
   await page.getByRole('button', { name: 'עריכת מדבקות לסימון' }).waitFor();
 
+  await recent.waitFor({ state: 'hidden' });
   assert.deepEqual(await page.locator('#active h2').allTextContents(), ['ירקות ופירות', 'קפואים', 'אחר']);
   const { items } = await snapshot(page);
   const frozen = items.find((item) => item.name === 'תירס קפוא');
