@@ -273,6 +273,7 @@ function writeItem(tx, list, previous, changes) {
   const delta = previous ? { ...changes, updated_at: now } : fields;
   const base = previous ? Object.fromEntries(Object.keys(delta).map((key) => [key, previous[key]])) : {};
   enqueue(tx, list, previous ? 'UPDATE_ITEM' : 'ADD_ITEM', item_id, base, delta);
+  return item_id;
 }
 
 function changeList(db, listId, accountId, change, extraStores = []) {
@@ -315,7 +316,7 @@ export function addItem(db, listId, input, choice, accountId = ACCOUNT) {
     function write(previous, changes, rows) {
       const latestList = categoryName ? addCategoryForItem(tx, list, rows, categoryName, fields) : list;
       if (categoryName) changes.category_id = fields.category_id;
-      writeItem(tx, latestList, previous, changes);
+      done(writeItem(tx, latestList, previous, changes));
       if (!saveToVocabulary) return;
       const { name, unit_id, category_id } = fields;
       const normalized_name = normalizeVocabularyName(name);
