@@ -340,19 +340,12 @@ export function addItem(db, listId, input, choice, accountId = ACCOUNT) {
         write(null, fields, rows);
         return;
       }
-      const match = matches.find((item) => item.item_id === choice?.itemId);
-      if (!choice || !match || match.completed !== (choice.action === 'restore')) {
-        if (!matches.length) throw new Error('הפריט השתנה. נסו להוסיף אותו שוב.');
-        done(matches);
+      const openMatches = matches.filter(item => !item.completed);
+      if (openMatches.length) {
+        done(openMatches);
         return;
       }
-      const changes = match.completed ? { completed: false } : {
-        quantity: match.quantity + fields.quantity, unit_id: match.unit_id,
-      };
-      if (changes.quantity !== undefined && !Number.isFinite(changes.quantity)) {
-        throw new Error('הכמות גדולה מדי.');
-      }
-      write(match, changes, rows);
+      write(matches[0], { completed: false }, rows);
     }
   }, saveToVocabulary ? ['categories', 'list_vocabulary'] : ['categories']);
 }
