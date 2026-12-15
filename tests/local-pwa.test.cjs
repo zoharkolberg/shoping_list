@@ -92,16 +92,16 @@ for (const width of [320, 390]) {
     const toggle = page.getByRole('checkbox', { name: 'נרכש: עגבנייה' });
     await toggle.focus();
     await toggle.press('Space');
-    await page.getByText('נרכשו (1)', { exact: true }).waitFor();
+    await page.getByText('פריטים מסומנים (1)', { exact: true }).waitFor();
     assert.equal(await page.locator('#purchased').getAttribute('open'), null);
     const before = await snapshot(page);
     await page.reload();
     await page.getByRole('heading', { name: listName }).waitFor();
     assert.deepEqual(await snapshot(page), before);
-    await page.getByText('נרכשו (1)', { exact: true }).click();
+    await page.getByText('פריטים מסומנים (1)', { exact: true }).click();
     assert.equal(await toggle.isChecked(), true);
     await toggle.press('Space');
-    await page.getByText('נרכשו (0)', { exact: true }).waitFor();
+    await page.getByText('פריטים מסומנים (0)', { exact: true }).waitFor();
     await item.waitFor();
   });
 }
@@ -129,9 +129,9 @@ test('duplicate choices are explicit and keep units and notes distinct', async (
   assert.equal((await snapshot(page)).items[0].quantity, 2);
   const item = page.getByRole('checkbox', { name: 'נרכש: עגבנייה' });
   await item.press('Space');
-  await page.getByText('נרכשו (1)', { exact: true }).waitFor();
+  await page.getByText('פריטים מסומנים (1)', { exact: true }).waitFor();
   await add(page, 'עגבנייה');
-  await page.getByText('נרכשו (0)', { exact: true }).waitFor();
+  await page.getByText('פריטים מסומנים (0)', { exact: true }).waitFor();
   assert.equal(await choices.isVisible(), false);
   await item.waitFor();
   assert.equal((await snapshot(page)).items[0].quantity, 2);
@@ -234,10 +234,10 @@ test('checking an item in two tabs keeps it purchased and queues one change', as
   const staleCheckbox = second.getByRole('checkbox', { name });
   await staleCheckbox.waitFor();
   await page.getByRole('checkbox', { name }).click();
-  await page.getByText('נרכשו (1)', { exact: true }).waitFor();
+  await page.getByText('פריטים מסומנים (1)', { exact: true }).waitFor();
   assert.equal(await staleCheckbox.isChecked(), false);
   await staleCheckbox.click();
-  await second.getByText('נרכשו (1)', { exact: true }).waitFor({ timeout: 5000 });
+  await second.getByText('פריטים מסומנים (1)', { exact: true }).waitFor({ timeout: 5000 });
   const { items: [item], operations } = await snapshot(second);
   assert.equal(item.completed, true);
   const updates = operations.filter((op) => op.type === 'UPDATE_ITEM');
