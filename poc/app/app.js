@@ -565,16 +565,17 @@ lock(byId('delete-list-form'), async () => {
 
 function showMatches(matches) {
   byId('matches').replaceChildren(...matches.map((item) => {
-    const action = item.completed ? 'restore' : 'increase';
-    const verb = item.completed ? 'החזרה לרשימה' : 'הגדלת כמות';
-    const button = element('button', verb + ' · ' + item.name + ' (' + item.quantity + ' ' +
-      units[item.unit_id] + ', ' + (addCategories.get(item.category_id) ?? addCategories.get('other')) + ')');
-    if (duplicateInput.category_id === newCategoryOption) {
-      button.append(' · העברה ל־' + duplicateInput.new_category_name.trim());
-    }
-    button.type = 'button';
-    button.addEventListener('click', () => chooseDuplicate({ action, itemId: item.item_id }));
-    return button;
+    return listButton('עריכה · ' + item.name + ' (' + item.quantity + ' ' +
+      units[item.unit_id] + ', ' + (addCategories.get(item.category_id) ?? addCategories.get('other')) + ')', () => {
+      const latest = current?.items.find(entry => entry.item_id === item.item_id && !entry.deleted && !entry.completed);
+      if (!latest || current.list.can_edit === false) {
+        showError('duplicate-error', new Error('הפריט השתנה. נסו להוסיף אותו שוב.'));
+        return;
+      }
+      duplicateDialog.close();
+      clearAdd();
+      openEdit(latest);
+    });
   }));
 }
 
@@ -614,31 +615,28 @@ lock(addForm, async (input) => {
   }
 });
 
-async function chooseDuplicate(choice) {
+async function addSeparateItem() {
   const listId = current?.list.list_id;
   if (!listId) return;
   const controls = [...duplicateDialog.querySelectorAll('button')];
   if (controls.some((control) => control.disabled)) return;
   for (const control of controls) control.disabled = true;
   try {
-    const { ok, result } = await commit(
-      () => saveAddedItem(listId, duplicateInput, choice, duplicateFromSuggestion), 'duplicate-error',
+    const { ok } = await commit(
+      () => saveAddedItem(listId, duplicateInput, { action: 'separate' }, duplicateFromSuggestion), 'duplicate-error',
     );
     if (!ok || current?.list.list_id !== listId) return;
-    if (result) {
-      showMatches(result);
-      byId('matches').firstElementChild.focus();
-    } else {
-      clearAdd();
-      duplicateDialog.close();
-    }
+    clearAdd();
+    duplicateDialog.close();
   } finally {
     for (const control of controls) control.disabled = false;
   }
 }
 
-byId('separate').addEventListener('click', () => chooseDuplicate({ action: 'separate' }));
-duplicateDialog.addEventListener('close', () => byId('add-name').focus());
+byId('separate').addEventListener('click', addSeparateItem);
+duplicateDialog.addEventListener('close', () => {
+  if (!editDialog.open) byId('add-name').focus();
+});
 editDialog.addEventListener('close', () => {
   const selector = 'button[data-item="' + CSS.escape(editing.item_id) + '"]';
   document.querySelector(selector)?.focus();
