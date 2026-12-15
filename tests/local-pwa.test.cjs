@@ -70,9 +70,11 @@ for (const width of [320, 390]) {
       ['אבוקדו', 'מלפפון']);
     await page.getByRole('button', { name: 'עריכת מלפפון' }).click();
     const dialog = page.getByRole('dialog');
-    assert.equal(await dialog.getByLabel('כמות').inputValue(), '1');
+    assert.equal(await dialog.getByLabel('כמות', { exact: true }).inputValue(), '1');
     await dialog.getByLabel('שם הפריט').fill('עגבנייה');
-    await dialog.getByLabel('כמות').fill('2.5');
+    assert.equal(await dialog.getByLabel('כמות אחרת', { exact: true }).isVisible(), false);
+    await dialog.getByLabel('כמות', { exact: true }).selectOption('other');
+    await dialog.getByLabel('כמות אחרת', { exact: true }).fill('2.5');
     await dialog.getByLabel('יחידה').selectOption('kg');
     await dialog.getByLabel('מחלקה').selectOption('produce');
     await dialog.getByLabel('הערות').fill('טקסט דמה');
@@ -83,6 +85,10 @@ for (const width of [320, 390]) {
     assert.match(await item.innerText(), /2\.5 ק״ג · טקסט דמה/);
     assert.equal(await page.evaluate(() => document.documentElement.dir), 'rtl');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    await item.click();
+    assert.equal(await dialog.getByLabel('כמות', { exact: true }).inputValue(), 'other');
+    assert.equal(await dialog.getByLabel('כמות אחרת', { exact: true }).inputValue(), '2.5');
+    await dialog.getByRole('button', { name: 'ביטול', exact: true }).click();
     const toggle = page.getByRole('checkbox', { name: 'נרכש: עגבנייה' });
     await toggle.focus();
     await toggle.press('Space');
@@ -260,8 +266,8 @@ test('Hebrew product suggestions add immediately with editable quantity and cata
   assert.equal(await input.getAttribute('aria-expanded'), 'false');
   await editApple.click();
   const edit = page.locator('#edit');
-  assert.equal(await edit.getByLabel('כמות').inputValue(), '1');
-  await edit.getByLabel('כמות').fill('3');
+  assert.equal(await edit.getByLabel('כמות', { exact: true }).inputValue(), '1');
+  await edit.getByLabel('כמות', { exact: true }).selectOption('3');
   await edit.getByRole('button', { name: 'שמירה' }).click();
   await edit.waitFor({ state: 'hidden' });
 
@@ -688,7 +694,7 @@ test('relative manifest, static-only worker cache and offline editing in a new t
   await openList(offline);
   await offline.getByRole('button', { name: 'עריכת לחם' }).click();
   const edit = offline.getByRole('dialog');
-  await edit.getByLabel('כמות').fill('4');
+  await edit.getByLabel('כמות', { exact: true }).selectOption('4');
   await edit.getByRole('button', { name: 'שמירה' }).click();
   await edit.waitFor({ state: 'hidden' });
   await offline.reload();
