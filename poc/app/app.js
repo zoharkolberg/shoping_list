@@ -51,7 +51,7 @@ function element(tag, text) {
   return node;
 }
 
-function addFields(container) {
+function addFields(container, useQuantityChoices = false) {
   const quantity = document.createElement('input');
   Object.assign(quantity, {
     name: 'quantity', type: 'number', step: 'any', inputMode: 'decimal',
@@ -65,23 +65,42 @@ function addFields(container) {
     for (const [value, label] of Object.entries(entries)) input.add(new Option(label, value));
     return input;
   }
+  const quantityFields = [['כמות', quantity]];
+  if (useQuantityChoices) {
+    const choices = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [i + 1, i + 1]));
+    quantityFields.splice(0, 1,
+      ['כמות', select('quantity_choice', { ...choices, other: 'אחר' })],
+      ['כמות אחרת', quantity]);
+  }
   const category = select('category_id', {});
   const newCategory = document.createElement('input');
   Object.assign(newCategory, { name: 'new_category_name', type: 'text', maxLength: 100 });
   for (const [label, input] of [
-    ['כמות', quantity], ['יחידה', select('unit_id', units)], ['מחלקה', category],
+    ...quantityFields, ['יחידה', select('unit_id', units)], ['מחלקה', category],
     ['שם חדש', newCategory], ['הערות', notes],
   ]) {
     const wrapper = element('label', label);
     wrapper.classList.toggle('wide-field', ['category_id', 'new_category_name', 'notes'].includes(input.name));
     wrapper.hidden = input === newCategory;
+    if (useQuantityChoices && input.name === 'quantity_choice') input.setAttribute('aria-label', label);
     wrapper.append(input);
     container.append(wrapper);
   }
 }
 
 addFields(byId('add-fields'));
-addFields(byId('edit-fields'));
+addFields(byId('edit-fields'), true);
+const editQuantityChoice = editForm.elements.namedItem('quantity_choice');
+const editQuantity = editForm.elements.namedItem('quantity');
+function updateEditQuantity() {
+  const other = editQuantityChoice.value === 'other';
+  editQuantity.parentElement.hidden = !other;
+  editQuantity.required = other;
+}
+editQuantityChoice.addEventListener('change', () => {
+  updateEditQuantity();
+  if (editQuantity.required) editQuantity.focus();
+});
 let addCategories = new Map();
 const addCategorySelect = addForm.elements.namedItem('category_id');
 const editCategorySelect = editForm.elements.namedItem('category_id');
@@ -144,6 +163,9 @@ function openEdit(item) {
   for (const field of ['name', 'quantity', 'unit_id', 'notes']) {
     editForm.elements.namedItem(field).value = item[field];
   }
+  editQuantityChoice.value = Number.isInteger(item.quantity) && item.quantity >= 1 && item.quantity <= 10
+    ? String(item.quantity) : 'other';
+  updateEditQuantity();
   setCategoryOptions(editCategorySelect, addCategories, item.category_id, true);
   editCategoryName.value = '';
   updateNewCategoryField(editCategorySelect, editCategoryName);
@@ -690,6 +712,7 @@ lock(byId('reset-form'), async () => {
 });
 
 lock(editForm, async (input) => {
+  if (input.quantity_choice !== 'other') input.quantity = input.quantity_choice;
   if (input.category_id !== newCategoryOption) delete input.new_category_name;
   const { ok } = await commit(() => updateItem(db, editing.list_id, editing.item_id, input, editing, accountId()),
     'edit-error');

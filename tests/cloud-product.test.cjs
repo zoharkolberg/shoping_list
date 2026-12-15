@@ -270,7 +270,7 @@ async function pullToRefresh(page) {
 async function changeQuantity(page, quantity) {
   await page.getByRole('button', { name: 'עריכת ' + itemName }).click();
   const edit = page.locator('#edit');
-  await edit.getByLabel('כמות').fill(String(quantity));
+  await edit.getByLabel('כמות', { exact: true }).selectOption(String(quantity));
   await edit.getByRole('button', { name: 'שמירה' }).click();
   await expect(edit).toBeHidden();
 }
