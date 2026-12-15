@@ -149,6 +149,14 @@ summary { min-block-size: 44px; padding-block: .62rem; color: var(--accent); }
 .group h2 { margin-block-end: .22rem; padding: .15rem .35rem; background: var(--accent-soft); border-radius: .4rem; color: var(--accent); font-size: .92rem; }
 .group ul { overflow: clip; }
 .row { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: stretch; }
+.recent-item { padding: .2rem; }
+.recent-item .item {
+  inline-size: 100%;
+  border: 2px solid var(--accent);
+  border-radius: .55rem;
+  background: var(--accent-soft);
+}
+.recent-item .item span { color: var(--accent); font-weight: 650; }
 .row + .row { border-block-start: 1px solid var(--line); }
 .row label { display: grid; place-items: center; min-block-size: 44px; cursor: pointer; }
 .item {
