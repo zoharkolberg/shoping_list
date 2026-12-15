@@ -352,7 +352,7 @@ function renderList(snapshot) {
   }
   if (!active.length) byId('active').append(element('p', 'אין פריטים פתוחים.'));
   renderGroups(byId('completed'), completed);
-  byId('purchased-count').textContent = 'נרכשו (' + completed.length + ')';
+  byId('purchased-count').textContent = 'פריטים מסומנים (' + completed.length + ')';
   if (focused.dataset.item) {
     const replacement = document.querySelector(
       focused.localName + '[data-item="' + CSS.escape(focused.dataset.item) + '"]',
@@ -688,8 +688,8 @@ function confirmPurchasedAction(remove) {
   byId('reset-title').textContent = remove ? 'מחיקת מסומנים' : 'איפוס סימוני רכישה';
   byId('reset-confirm').textContent = remove ? 'מחיקה' : 'החזרה לרשימה';
   byId('reset-description').textContent = remove
-    ? 'למחוק את הפריטים שסומנו כנרכשו (' + itemIds.length + ')?'
-    : 'להחזיר לרשימה את הפריטים שנרכשו (' + itemIds.length + ')?';
+    ? 'למחוק את הפריטים שסומנו כפריטים מסומנים (' + itemIds.length + ')?'
+    : 'להחזיר לרשימה את הפריטים שפריטים מסומנים (' + itemIds.length + ')?';
   showError('reset-error');
   resetDialog.showModal();
 }
