@@ -190,6 +190,18 @@ function row(item) {
   return li;
 }
 
+function recentRow(item) {
+  const li = document.createElement('li');
+  li.className = 'recent-item';
+  const edit = listButton(item.name, () => openEdit(item));
+  edit.className = 'item';
+  edit.dataset.item = item.item_id;
+  edit.setAttribute('aria-label', 'עריכת ' + item.name);
+  edit.append(element('span', 'לחץ לעריכה'));
+  li.append(edit);
+  return li;
+}
+
 function renderGroups(container, items) {
   container.replaceChildren();
   for (const [category, title] of addCategories) {
@@ -303,15 +315,16 @@ function renderList(snapshot) {
   const hidePurchasedActions = !completed.length || current.list.can_edit === false;
   byId('reset-purchased').hidden = hidePurchasedActions;
   byId('delete-purchased').hidden = hidePurchasedActions;
-  const recent = active.filter(item => recentItemIds.has(item.item_id));
+  const isRecent = item => current.list.can_edit !== false && recentItemIds.has(item.item_id);
+  const recent = active.filter(isRecent);
   const activeContainer = byId('active');
-  renderGroups(activeContainer, active.filter(item => !recentItemIds.has(item.item_id)));
+  renderGroups(activeContainer, active.filter(item => !isRecent(item)));
   if (recent.length) {
     const section = document.createElement('section');
     section.className = 'group';
     section.setAttribute('aria-label', 'פריטים שנוספו עכשיו');
     const list = document.createElement('ul');
-    list.append(...recent.map(row));
+    list.append(...recent.map(recentRow));
     section.append(list);
     activeContainer.prepend(section);
   }
