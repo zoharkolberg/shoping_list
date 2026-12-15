@@ -2,6 +2,10 @@
 
 עודכן ב־14 בדצמבר 2026. **גרסת הפיילוט לשמירה ושיתוף ב־Drive זמינה לבדיקת הבעלים באייפון ובאנדרואיד.**
 
+## מעטפת 33 — עריכה מהירה לאחר בחירה מההצעות
+
+[PR #40](https://github.com/zoharkolberg/shoping_list/pull/40) מוזג ו[פורסם](https://github.com/zoharkolberg/shoping_list/actions/runs/49473402550). פריט שנבחר מההצעות נשמר ומופיע בראש הרשימה כשלוש שניות עם גישה לעריכה, ואז מוצג במחלקה שלו. בדיקות Chromium עברו, והגרסה אומתה באתר.
+
 ## מעטפת 32 — עיצוב קומפקטי בגוני טרקוטה
 
 הבעלים בחר את המבנה והכפתורים של A עם צבעי השמנת והטרקוטה של C. [PR #39](https://github.com/zoharkolberg/shoping_list/pull/39) מוזג ו[פורסם](https://github.com/zoharkolberg/shoping_list/actions/runs/49359092197). בדיקות Chromium עברו. מעטפת 32 וצבע הטרקוטה אומתו באתר.
