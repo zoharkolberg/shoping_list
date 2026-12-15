@@ -88,7 +88,16 @@ const editCategorySelect = editForm.elements.namedItem('category_id');
 const addCategoryName = addForm.elements.namedItem('new_category_name');
 const editCategoryName = editForm.elements.namedItem('new_category_name');
 const newCategoryOption = 'new-category';
-const setProductChoices = attachProductPicker(addForm);
+const recentItemIds = new Set();
+let submittingSuggestion = false;
+const setProductChoices = attachProductPicker(addForm, () => {
+  submittingSuggestion = true;
+  try {
+    addForm.requestSubmit();
+  } finally {
+    submittingSuggestion = false;
+  }
+});
 
 function categoryChoices(rows) {
   const active = new Map(rows.filter(row => row.active).map(row => [row.category_id, row.name]));
@@ -294,7 +303,18 @@ function renderList(snapshot) {
   const hidePurchasedActions = !completed.length || current.list.can_edit === false;
   byId('reset-purchased').hidden = hidePurchasedActions;
   byId('delete-purchased').hidden = hidePurchasedActions;
-  renderGroups(byId('active'), active);
+  const recent = active.filter(item => recentItemIds.has(item.item_id));
+  const activeContainer = byId('active');
+  renderGroups(activeContainer, active.filter(item => !recentItemIds.has(item.item_id)));
+  if (recent.length) {
+    const section = document.createElement('section');
+    section.className = 'group';
+    section.setAttribute('aria-label', 'פריטים שנוספו עכשיו');
+    const list = document.createElement('ul');
+    list.append(...recent.map(row));
+    section.append(list);
+    activeContainer.prepend(section);
+  }
   if (!active.length) byId('active').append(element('p', 'אין פריטים פתוחים.'));
   renderGroups(byId('completed'), completed);
   byId('purchased-count').textContent = 'נרכשו (' + completed.length + ')';
@@ -529,14 +549,28 @@ function clearAdd() {
   byId('options').open = false;
 }
 
+async function saveAddedItem(listId, input, choice, fromSuggestion) {
+  const result = await addItem(db, listId, input, choice, accountId());
+  if (Array.isArray(result)) return result;
+  if (!fromSuggestion || !result) return;
+  recentItemIds.add(result);
+  setTimeout(() => {
+    recentItemIds.delete(result);
+    if (current?.list.list_id === listId) renderList(current);
+  }, 3000);
+}
+
+let duplicateFromSuggestion = false;
 lock(addForm, async (input) => {
   const listId = current?.list.list_id;
   if (!listId) return;
   input.save_to_vocabulary = input.save_to_vocabulary === 'on';
-  const { ok, result } = await commit(() => addItem(db, listId, input, undefined, accountId()));
+  const fromSuggestion = submittingSuggestion;
+  const { ok, result } = await commit(() => saveAddedItem(listId, input, undefined, fromSuggestion));
   if (!ok || current?.list.list_id !== listId) return;
   if (result) {
     duplicateInput = input;
+    duplicateFromSuggestion = fromSuggestion;
     showError('duplicate-error');
     showMatches(result);
     duplicateDialog.showModal();
@@ -553,7 +587,7 @@ async function chooseDuplicate(choice) {
   for (const control of controls) control.disabled = true;
   try {
     const { ok, result } = await commit(
-      () => addItem(db, listId, duplicateInput, choice, accountId()), 'duplicate-error',
+      () => saveAddedItem(listId, duplicateInput, choice, duplicateFromSuggestion), 'duplicate-error',
     );
     if (!ok || current?.list.list_id !== listId) return;
     if (result) {

@@ -22,7 +22,7 @@ function prepareProducts(entries) {
     }));
 }
 
-export function attachProductPicker(form) {
+export function attachProductPicker(form, submitSuggestion) {
   const input = form.elements.namedItem('name');
   const menu = form.querySelector('#product-suggestions');
   const error = form.querySelector('#catalog-error');
@@ -69,7 +69,7 @@ export function attachProductPicker(form) {
     applyDefaults(product);
     offerVocabularySave(false);
     closeMenu();
-    form.requestSubmit();
+    submitSuggestion();
   }
 
   function showMenu() {
