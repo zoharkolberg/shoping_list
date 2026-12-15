@@ -254,6 +254,8 @@ test('Hebrew product suggestions add immediately with editable quantity and cata
   const recent = page.getByRole('region', { name: 'פריטים שנוספו עכשיו' });
   const editApple = recent.getByRole('button', { name: 'עריכת תפוח', exact: true });
   await editApple.waitFor();
+  assert.equal(await recent.getByRole('checkbox').count(), 0);
+  assert.ok((await editApple.textContent()).includes('לחץ לעריכה'));
   assert.equal(await input.inputValue(), '');
   assert.equal(await input.getAttribute('aria-expanded'), 'false');
   await editApple.click();
