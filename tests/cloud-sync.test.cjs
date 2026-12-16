@@ -221,3 +221,15 @@ test('an offline item assignment falls back to other after its category was deac
   await applyAfterRestart(update, { verifyOnly: true });
   assert.equal(writes.length, 1);
 });
+
+
+test('cloud status never shows saved for unbound lists or unresolved operations', async () => {
+  const { cloudSaveState } = await import('../poc/app/cloud-sync.js');
+  const bound = { list: { spreadsheet_id: 'sheet' }, pendingCloudChanges: false };
+  assert.equal(cloudSaveState(bound), 'saved');
+  assert.equal(cloudSaveState({ ...bound, pendingCloudChanges: true }), 'pending');
+  assert.equal(cloudSaveState({ list: {}, pendingCloudChanges: false }), 'pending');
+  assert.equal(cloudSaveState(bound, { busy: true }), 'syncing');
+  assert.equal(cloudSaveState(bound, { error: new Error('network') }), 'unverified');
+  assert.equal(cloudSaveState({ ...bound, pendingCloudChanges: true }, { error: new Error('network') }), 'pending');
+});

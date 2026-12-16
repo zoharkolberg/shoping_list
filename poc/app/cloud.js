@@ -3,7 +3,7 @@ import { assertAccount, googleRequest, SheetsError, shoppingSheets } from '../sh
 import { shoppingSharing } from '../sharing.js';
 import { cloudListSnapshot } from './cloud-sync.js';
 import {
-  applyCloudResult, beginCloudSave, bindCloudList, blockCloudList, clearCloudSave,
+  applyCloudResult, beginCloudSave, bindCloudList, blockCloudList, browseLists, clearCloudSave,
   cloudSnapshot, importCloudList, setCloudOperationState,
 } from './db.js';
 
@@ -120,7 +120,7 @@ async function authorizeToken(current, requestedScopes, options) {
   current.expiresAt = Date.now() + lifetime;
 }
 
-export function createCloudController({ db, onChange = () => {}, onStatus = () => {} }) {
+export function createCloudController({ db, onChange = () => {}, onStatus = () => {}, onSyncState = () => {} }) {
   let cachedId = stored(accountKey);
   let session;
   let attempt;
@@ -130,6 +130,9 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
   let debounce;
   let expiryTimer;
   const retryAfter = new Map();
+  const syncStates = new Map();
+  const syncing = new Map();
+  const syncState = listId => syncStates.get(listId) ?? {};
 
   function account() {
     return session?.account ?? (cachedId ? { id: cachedId, sub: cachedId, offline: true } : null);
@@ -143,6 +146,10 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
     session = undefined;
     attempt = undefined;
     clearTimeout(expiryTimer);
+    clearTimeout(debounce);
+    retryAfter.clear();
+    syncStates.clear();
+    syncing.clear();
   }
 
   function disconnect() {
@@ -378,9 +385,9 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
     });
   }
 
-  async function discoverShared() {
+  async function discoverShared({ includeOwned = false } = {}) {
     const current = needSession();
-    const snapshots = await current.sheets.discoverShared();
+    const snapshots = await current.sheets.discoverShared({ includeOwned });
     let imported = 0;
     for (const remote of snapshots) {
       const snapshot = cloudListSnapshot(remote, currentAccount(current));
@@ -390,9 +397,12 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
         const existing = await cloudSnapshot(db, listId, accountId);
         if (existing?.list.cloud_blocked) return;
         if (existing?.list.spreadsheet_id !== snapshot.list.spreadsheet_id) {
+          // A local creation with an uncertain outcome must be recovered by saveList,
+          // not imported over the local data.
+          if (existing?.list.cloud_save && !existing.list.spreadsheet_id) return;
           await importCloudList(db, currentAccount(current), snapshot);
         }
-        imported++;
+        if (!snapshot.list.owned_by_me) imported++;
       });
     }
     return imported;
@@ -400,6 +410,26 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
 
   async function syncList(listId) {
     const current = needSession();
+    if (syncing.has(listId)) return syncing.get(listId);
+    const state = { busy: true };
+    syncStates.set(listId, state);
+    onSyncState(listId);
+    const work = syncListWork(listId, current).then(() => {
+      if (session === current) syncStates.set(listId, {});
+    }, error => {
+      if (session === current) syncStates.set(listId, { error });
+      throw error;
+    }).finally(() => {
+      if (session === current) {
+        syncing.delete(listId);
+        onSyncState(listId);
+      }
+    });
+    syncing.set(listId, work);
+    return work;
+  }
+
+  async function syncListWork(listId, current) {
     return exclusive(listId, async () => {
       const accountId = currentAccount(current);
       const data = await cloudSnapshot(db, listId, accountId);
@@ -471,6 +501,27 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
     });
   }
 
+  // Reconcile all already-linked lists for the authenticated account. Only an
+  // explicitly selected local list is eligible for first-time cloud creation.
+  async function syncAccount(selectedListId) {
+    const current = needSession();
+    const accountId = currentAccount(current);
+    const lists = await browseLists(db, accountId);
+    const ids = new Set(lists.filter(list => !list.trashed_at && list.spreadsheet_id).map(list => list.list_id));
+    if (selectedListId && lists.some(list => list.list_id === selectedListId && !list.trashed_at)) ids.add(selectedListId);
+    let firstError;
+    for (const listId of ids) {
+      currentAccount(current);
+      try { await syncList(listId); } catch (error) { firstError ??= error; }
+    }
+    currentAccount(current);
+    let count;
+    try { count = await discoverShared({ includeOwned: true }); } catch (error) { firstError ??= error; }
+    currentAccount(current);
+    if (firstError) throw firstError;
+    return count;
+  }
+
   function scheduleSync(immediate = false) {
     clearTimeout(debounce);
     if (!activeListId || !session || navigator.onLine === false) return;
@@ -508,7 +559,7 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
 
   return {
     account, binding, connect, contactsEnabled, disconnect, enableContacts, searchContacts,
-    discoverShared, listParticipants, openShared, removeParticipant, saveList, scheduleSync, setActiveList, shareList, syncList,
+    discoverShared, listParticipants, openShared, removeParticipant, saveList, scheduleSync, setActiveList, shareList, syncList, syncAccount, syncState,
     prepareConnection: () => loadIdentityLibrary(),
   };
 }

@@ -31,3 +31,12 @@ export function cloudListSnapshot(snapshot, accountId) {
     }),
   };
 }
+
+
+// A green indicator requires a bound spreadsheet and no unresolved local operations.
+export function cloudSaveState(snapshot, sync = {}) {
+  if (sync.busy) return 'syncing';
+  if (!snapshot?.list?.spreadsheet_id || snapshot.pendingCloudChanges) return 'pending';
+  if (sync.error) return 'unverified';
+  return 'saved';
+}

@@ -141,14 +141,17 @@ export function browseLists(db, accountId = ACCOUNT) {
 }
 
 export function reopen(db, listId, accountId = ACCOUNT) {
-  return transact(db, ['lists', 'items', 'categories', 'list_vocabulary'], 'readonly', (tx, read, done) => {
+  return transact(db, ['lists', 'items', 'categories', 'list_vocabulary', 'operations'], 'readonly', (tx, read, done) => {
     readList(tx, read, listId, accountId, (list) => {
       if (!list || list.trashed_at || list.cloud_blocked) {
         done(null);
         return;
       }
       const key = listKey(listId, list.account_id);
-      const snapshot = { list, items: [], categories: [], vocabulary: [] };
+      const snapshot = { list, items: [], categories: [], vocabulary: [], pendingCloudChanges: false };
+      read(tx.objectStore('operations').index('list').getAll(key), (operations) => {
+        snapshot.pendingCloudChanges = operations.some(operation => activeOperations.has(operation.status));
+      });
       readCategories(tx, read, list, (rows) => { snapshot.categories = rows; });
       read(tx.objectStore('items').index('list').getAll(key), (items) => {
         snapshot.items = items;

@@ -237,3 +237,20 @@ html { overscroll-behavior-y: contain; }
 #manage-form > button { margin-block: .35rem; }
 #category-removal-form { display: grid; gap: .35rem; }
 #category-removal-form p { margin-block: .25rem; }
+
+
+/* Cloud status reflects the persisted outbox, not a successful local save. */
+#cloud-save-status { display: flex; align-items: center; justify-content: center; gap: .4rem; margin: .25rem 0 .5rem; font-size: .85rem; font-weight: 600; }
+#cloud-save-status[data-state="pending"], #cloud-save-status[data-state="unverified"] { color: #a52222; }
+#cloud-save-status[data-state="saved"] { color: #17683b; }
+#cloud-save-status[data-state="syncing"] { color: var(--accent); }
+#cloud-save-mark { display: inline-grid; place-items: center; inline-size: 1.1rem; block-size: 1.1rem; font-size: 1rem; }
+#cloud-save-status[data-state="syncing"] #cloud-save-mark, #refresh-status[data-state="syncing"]::before {
+  content: ""; display: inline-block; inline-size: .9rem; block-size: .9rem; border: 2px solid currentColor; border-inline-end-color: transparent; border-radius: 50%; animation: cloud-spin .85s linear infinite;
+}
+#refresh-status[data-state="syncing"], #refresh-status[data-state="pull"] {
+  position: fixed; z-index: 5; inset-block-start: calc(.5rem + env(safe-area-inset-top)); inset-inline-start: 50%; transform: translateX(50%); margin: 0; padding: .6rem .9rem; border-radius: 2rem; background: var(--paper); color: var(--accent); box-shadow: 0 2px 12px #39231c33; display: flex; align-items: center; gap: .5rem; white-space: nowrap; pointer-events: none;
+}
+#refresh-status[data-state="pull"]::before { content: "↓"; font-size: 1.1rem; }
+@keyframes cloud-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #cloud-save-mark, #refresh-status::before { animation: none !important; } }
