@@ -555,6 +555,7 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
     if (!activeListId || !session || navigator.onLine === false) return;
     const listId = activeListId;
     const current = session;
+    clearTimeout(pollTimer);
     const delay = Math.max(immediate ? 0 : 500, (retryAfter.get(listId)?.until ?? 0) - Date.now());
     debounce = setTimeout(async () => {
       // An edit during an existing cycle may not be in its captured outbox.
