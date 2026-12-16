@@ -2,13 +2,13 @@
 
 ## Project handoff
 - At the start of each conversation read `PROJECT_STATUS.md` on main, reconcile it with current PRs and test runs, then resume from the recorded next action and the owner's latest message.
-- The coordinating agent updates `PROJECT_STATUS.md` on main at each meaningful checkpoint during the conversation: new owner feedback or decisions, work started or paused, PR or branch changes, test results, blockers, merges and deployments. Record unfinished work even when code lives on a feature branch. Before ending the turn verify the published handoff matches the latest state.
+- The coordinating agent updates `PROJECT_STATUS.md` on the task branch and includes it in the pull request at each meaningful checkpoint: new owner feedback or decisions, work started or paused, PR or branch changes, test results, blockers, merges and deployments. Record unfinished work even when code lives on a feature branch. Before ending the turn, verify the checkpoint matches the actual state and link the task branch or PR if the checkpoint has not been merged. Do not write checkpoints directly to `main`.
 - Maintain the file in Hebrew. Keep the current state and next action at the top, preserve important decisions in the dated history, link evidence and distinguish simulated tests, device tests and pending checks. Exclude credentials and personal test data. Read the latest revision before each edit and reconcile concurrent changes.
 
 ## Sources and scope
 - Read `docs/shopping-list-design.md` and `docs/shopping-list-poc.md` before implementation. The 46 approved decisions are requirements. The design is version 0.10, subject to POC validation, not evidence that tests passed.
 - Current phase: POC only. Implement one explicitly requested milestone at a time. Do not start the full MVP until the owner approves the POC results.
-- Use Codex Web and its cloud environment with GitHub in `zoharkolberg/shoping_list`. The intended POC URL is `https://zoharkolberg.github.io/shoping_list/` and is pending verification. Production requires a dedicated origin.
+- Prefer Codex Web and its cloud environment for development in `zoharkolberg/shoping_list`. Work or Dot may coordinate and work on documentation. The intended POC URL is `https://zoharkolberg.github.io/shoping_list/` and is pending verification. Production requires a dedicated origin.
 - Keep documentation and implementation consistent. Flag contradictions, unsupported assumptions and proposed architecture changes for owner approval; do not silently change requirements.
 
 ## Architecture
@@ -25,13 +25,11 @@
 ## Testing and workflow
 - Use synthetic data only. Never access real lists, change Google Cloud settings, or share files without explicit approval. Do not claim real API or iPhone tests passed unless actually performed.
 - Run relevant automated tests available in the cloud and provide manual steps for OAuth, two-account sharing, iPhone and offline tests. Test the POC on macOS and a real iPhone. Test Android before officially releasing Android support. Record unexecuted tests as NOT RUN, and record PASS/FAIL/BLOCKED and sanitized evidence after attempting a test. Prioritize duplicate creation, uncertain writes, row identity and concurrency risks.
-- Keep changes small and reviewable. Work on a task branch and open a pull request. The project owner granted standing authorization on 12 December 2026 to merge and publish future project changes without asking for separate approval. Do not overwrite unrelated files or install unnecessary dependencies.
+- Keep changes small and reviewable. Work on a task branch and open a pull request. Obtain explicit, per-change owner approval before merging to the default branch or publishing. Treat a merge that triggers deployment as both a merge and a publication action; confirm approval covers both. Do not overwrite unrelated files or install unnecessary dependencies.
 - At task completion report changed files, test commands and actual results, remaining risks/blockers, and next suggested milestone. Explain user-facing guidance in Hebrew.
 
 
-## Shared working baseline (proposed adoption)
-
-The proposed baseline below adds to the existing instructions; nothing above has been removed. This adoption is incomplete until the owner resolves the open workflow choices. Do not infer new permissions from this draft.
+## Shared working baseline
 
 ### 1. Purpose and ownership
 Take each authorized request through verification and leave a checkpoint another session can resume without needing this chat.
@@ -50,7 +48,7 @@ Use this repository for versioned work and project knowledge. The code shows imp
 Verify access and the relevant branch or commit. Read the root and any scoped agent instructions before planning or delegation. Read the current handoff and applicable sections of the design and POC plan. Check related PRs, dependencies, and test or deployment evidence. If sources differ, report the gap; do not use stale chat context to fill it.
 
 ### 5. Choose tools and delegate when useful
-Keep the existing Codex Web rule while its scope is under review. Where delegation is permitted and supported, assign bounded, non-overlapping work, give each worker the repository, branch, applicable rules and acceptance criteria, and have one lead integrate and verify. If delegation is unavailable, report that and prepare a handoff if needed. Do not report delegation that did not occur.
+Prefer Codex Web for development; Work and Dot may coordinate and work on documentation. Where delegation is permitted and supported, assign bounded, non-overlapping work, give each worker the repository, branch, applicable rules and acceptance criteria, and have one lead integrate and verify. If delegation is unavailable, report that and prepare a handoff if needed. Do not report delegation that did not occur.
 
 ### 6. Development and verification
 Prefer small, maintainable changes within the authorized milestone. Avoid unrelated features and rewrites. Reuse the existing checks and record simulated browser tests, live Google checks and physical-device tests separately. Do not access real lists or use non-synthetic test data.
@@ -59,13 +57,13 @@ Prefer small, maintainable changes within the authorized milestone. Avoid unrela
 Update the appropriate existing document when requirements, architecture, decisions, tests or implementation status actually change. Keep the canonical location for each topic. If instructions conflict, show the owner the text, file paths, practical difference and alternatives. Do not resolve the conflict, remove a rule, or apply the disputed change without an owner decision.
 
 ### 8. Checkpoint before handing off
-After meaningful progress or a blocker, and before delegating or pausing unfinished work, record the branch or commit, evidence, remaining issues and next action. Distinguish local changes, pushed work, open PRs, merged changes and live deployments. The location and timing of handoff-only writes are awaiting an owner decision.
+After meaningful progress or a blocker, and before delegating or pausing unfinished work, record the branch or commit, evidence, remaining issues and next action. Distinguish local changes, pushed work, open PRs, merged changes and live deployments. Record handoff-only checkpoints on a task branch and in its PR; never write them directly to the default branch.
 
 ### 9. Definition of done
 For changes to the project, verify the requested outcome, record actual results for relevant checks, update the affected docs, and record the GitHub state and the next starting point. Report incomplete checks, access limits and blockers rather than marking them complete.
 
 ### 10. Version control and authorization
-Use a task branch and PR for changes. This setup PR is documentation only: do not merge or deploy it while the owner decisions are pending. The wider merge and publication rule for future tasks is unresolved. Do not broaden access, spend money, delete important data, or make significant requirements or architecture changes without approval. Never commit credentials or secrets. Do not start proactive project work or recurring monitoring without a request.
+Use a task branch and PR for changes. Obtain explicit owner approval for each merge or publication; do not treat the historical standing authorization as current. Do not broaden access, spend money, delete important data, or make significant requirements or architecture changes without approval. Never commit credentials or secrets. Do not start proactive project work or recurring monitoring without a request.
 
 ### 11. Work efficiently
 Reuse verified evidence. After initialization, read the files needed for the task. Avoid duplicated documents, repeated tests that do not address the change, and splitting work more finely than needed.
