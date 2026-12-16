@@ -1082,7 +1082,8 @@ async function refreshApp() {
   refreshing = true;
   refreshStatus.hidden = false;
   refreshStatus.dataset.state = 'syncing';
-  refreshStatus.textContent = 'מסנכרן עם הענן…';
+  refreshStatus.textContent = navigator.onLine !== false && cloud.account() && !cloud.account().offline
+    ? 'מסנכרן עם הענן…' : 'מרענן את הרשימות במכשיר…';
   try {
     if (navigator.onLine !== false) {
       if (cloud.account() && !cloud.account().offline) {
