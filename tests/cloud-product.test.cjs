@@ -543,3 +543,47 @@ test('automatically saves an open list and syncs editor department changes in th
   await pullToRefresh(editor.page);
   await expect(editor.page.locator('#active').getByRole('heading', { name: 'לחמים ומאפים' })).toBeVisible();
 });
+
+
+test('cloud save feedback follows offline edits and login reconciles closed lists in both directions', async t => {
+  const cloud = syntheticCloud();
+  const owner = await cloud.profile(t, 'A');
+  const { page, context } = owner;
+  await createList(page);
+  const indicator = page.locator('#cloud-save-status');
+  await expect(indicator).toHaveText('✕גרור מטה לשמירה בענן');
+  await manageCloud(page);
+  await owner.connect();
+  await closeCloud(page);
+  await expect(indicator).toHaveAttribute('data-state', 'saved');
+  const [file] = cloud.files.values();
+
+  await context.setOffline(true);
+  await changeQuantity(page, 4);
+  await expect(indicator).toHaveAttribute('data-state', 'pending');
+  assert.notEqual(file.values.Items[1][2], 4);
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    for (const [type, y] of [['touchstart', 60], ['touchmove', 170]]) {
+      const point = new Touch({ identifier: 0, target: document.body, clientX: 40, clientY: y });
+      document.body.dispatchEvent(new TouchEvent(type, { bubbles: true, touches: [point], changedTouches: [point] }));
+    }
+  });
+  await expect(page.locator('#refresh-status')).toHaveText('שחרר לסנכרון בענן');
+  await page.evaluate(() => document.body.dispatchEvent(new TouchEvent('touchcancel', { bubbles: true })));
+  await expect(page.locator('#refresh-status')).toBeHidden();
+
+  await page.locator('#all-lists').click();
+  await context.setOffline(false);
+  await page.reload();
+  // Simulate an independent remote edit to a different field while logged out.
+  file.values.Items[1][5] = true;
+  await page.locator('#cloud-settings').click();
+  await owner.connect();
+  await closeCloud(page);
+  assert.equal(file.values.Items[1][2], 4, 'login uploads pending operations for a closed list');
+  assert.equal(file.values.Items[1][5], true, 'login preserves independent remote edits');
+  await page.getByRole('button', { name: 'פתיחת ' + listName }).click();
+  await expect(page.locator('#purchased-count')).toHaveText('פריטים מסומנים (1)');
+  await expect(indicator).toHaveAttribute('data-state', 'saved');
+});

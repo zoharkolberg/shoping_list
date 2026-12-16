@@ -420,10 +420,10 @@ export function shoppingSheets(request, pending, account) {
     return (await inspectCandidates(await listFiles())).candidates;
   }
 
-  async function discoverShared() {
+  async function discoverShared({ includeOwned = false } = {}) {
     const { candidates, snapshots } = await inspectCandidates(await listFiles());
     return candidates
-      .filter(({ file, issue }) => !issue && file.shared === true && !file.ownedByMe)
+      .filter(({ file, issue }) => !issue && (includeOwned && file.ownedByMe || file.shared === true && !file.ownedByMe))
       .map(({ file }) => snapshots.get(file.id));
   }
 

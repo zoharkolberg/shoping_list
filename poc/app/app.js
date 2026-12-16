@@ -5,6 +5,7 @@ import {
 import { categories, units } from './catalog.js';
 import { attachProductPicker } from './product-picker.js';
 import { createCloudController } from './cloud.js';
+import { cloudSaveState } from './cloud-sync.js';
 
 const byId = (id) => document.getElementById(id);
 const addForm = byId('add');
@@ -315,6 +316,7 @@ function renderList(snapshot) {
     categoriesDialog.close();
   }
   current = snapshot;
+  renderCloudSaveStatus();
   const nextCategories = categoryChoices(snapshot.categories);
   if (changedList || nextCategories.size !== addCategories.size ||
       [...nextCategories].some(([id, name]) => addCategories.get(id) !== name)) {
@@ -727,6 +729,22 @@ for (const dialog of [editDialog, duplicateDialog, manageDialog, categoriesDialo
 }
 
 
+function renderCloudSaveStatus() {
+  if (!current) return;
+  const state = cloudSaveState(current, cloud?.syncState(current.list.list_id));
+  const status = byId('cloud-save-status');
+  status.dataset.state = state;
+  const messages = {
+    pending: ['✕', 'גרור מטה לשמירה בענן'],
+    saved: ['✓', 'כל השינויים נשמרו בענן'],
+    syncing: ['', 'מסנכרן עם הענן…'],
+    unverified: ['✕', 'לא ניתן לאמת את הסנכרון · גרור מטה לניסיון נוסף'],
+  };
+  const [mark, label] = messages[state];
+  byId('cloud-save-mark').textContent = mark;
+  byId('cloud-save-label').textContent = label;
+}
+
 function setActiveCloudList(listId) {
   const account = cloud?.account();
   const key = listId && account ? `${listId}/${account.sub}/${Boolean(account.offline)}` : null;
@@ -903,23 +921,26 @@ cloudDialog.addEventListener('cancel', (event) => {
   if (cloudBusy) event.preventDefault();
 });
 cloudConnect.addEventListener('click', () => void cloudAction(async () => {
+  const selectedListId = cloudList?.list_id ?? current?.list.list_id;
   await cloud.connect();
   activeCloudKey = undefined;
+  let count;
   try {
-    if (current?.list.owned_by_me && !current.list.spreadsheet_id && navigator.onLine !== false) {
-      await cloud.syncList(current.list.list_id);
-    }
+    count = await cloud.syncAccount(selectedListId);
   } finally {
     await refreshCloudSelection();
   }
   if (cloudDialog.open && invitedFile()) return openCloudList(invitedFile());
-  if (!cloudList) return refreshSharedLists();
+  if (!cloudList) return sharedListsMessage(count);
   await refreshParticipants();
   return cloudList.spreadsheet_id ? 'הרשימה שמורה ב־Google Drive.' : '';
 }));
 async function refreshSharedLists() {
   const count = await cloud.discoverShared();
   await refresh();
+  return sharedListsMessage(count);
+}
+function sharedListsMessage(count) {
   return count ? 'הרשימות המשותפות שאושרו זמינות במסך הראשי.'
     : 'לא נמצאו רשימות משותפות שאושרו לאפליקציה. לפתיחה ראשונה השתמשו בקישור לרשימה או בבחירת גיליון.';
 }
@@ -1016,6 +1037,11 @@ async function start() {
           refreshFromEvent();
         }
       },
+      onSyncState: (listId) => {
+        if (listId !== current?.list.list_id) return;
+        if (cloud.syncState(listId).busy) renderCloudSaveStatus();
+        else refreshFromEvent();
+      },
       onStatus: ({ listId, message, error }) => {
         renderAccountLabel();
         if (cloudPanel.closest('dialog').open && !byId('manage-name').disabled) renderCloudDialog();
@@ -1055,23 +1081,28 @@ async function refreshApp() {
   if (!db || refreshing || applyingUpdate || document.querySelector('dialog[open]')) return;
   refreshing = true;
   refreshStatus.hidden = false;
-  refreshStatus.textContent = 'מרעננים…';
+  refreshStatus.dataset.state = 'syncing';
+  refreshStatus.textContent = navigator.onLine !== false && cloud.account() && !cloud.account().offline
+    ? 'מסנכרן עם הענן…' : 'מרענן את הרשימות במכשיר…';
   try {
     if (navigator.onLine !== false) {
-      await workerRegistration?.update().catch(() => {});
-      if (activateWaitingWorker()) return;
       if (cloud.account() && !cloud.account().offline) {
         if (current) await cloud.syncList(current.list.list_id);
-        else if (!current) await cloud.discoverShared();
+        else await cloud.syncAccount();
       }
+      await workerRegistration?.update().catch(() => {});
+      if (activateWaitingWorker()) return;
     }
     await refresh();
     refreshStatus.textContent = navigator.onLine === false
-      ? 'הרשימות במכשיר רועננו. אין חיבור לרשת.' : 'הרשימות רועננו.';
+      ? 'הרשימות במכשיר רועננו. אין חיבור לרשת.'
+      : !cloud.account() || cloud.account().offline
+        ? 'הרשימות במכשיר רועננו. יש להתחבר ל־Google לסנכרון בענן.' : 'הרשימות רועננו.';
   } catch (error) {
     refreshStatus.textContent = cloudError(error).message;
   } finally {
     refreshing = false;
+    refreshStatus.dataset.state = '';
   }
 }
 
@@ -1084,13 +1115,33 @@ window.addEventListener('touchstart', event => {
     !event.target.closest('dialog, input, select, textarea, button, a')
     ? { x: touch.clientX, y: touch.clientY } : null;
 }, { passive: true });
-window.addEventListener('touchcancel', () => { pullStart = null; }, { passive: true });
+function clearPull() {
+  if (refreshing || refreshStatus.dataset.state !== 'pull') return;
+  refreshStatus.hidden = true;
+  refreshStatus.dataset.state = '';
+}
+window.addEventListener('touchmove', event => {
+  if (!pullStart || refreshing || applyingUpdate || document.querySelector('dialog[open]')) return;
+  const touch = event.touches[0];
+  if (event.touches.length !== 1 || window.scrollY > 0 || Math.abs(touch.clientX - pullStart.x) >= 55) {
+    pullStart = null;
+    clearPull();
+    return;
+  }
+  const distance = touch.clientY - pullStart.y;
+  if (distance < 15) { clearPull(); return; }
+  refreshStatus.hidden = false;
+  refreshStatus.dataset.state = 'pull';
+  refreshStatus.textContent = distance >= 85 ? 'שחרר לסנכרון בענן' : 'גרור מטה לסנכרון בענן';
+}, { passive: true });
+window.addEventListener('touchcancel', () => { pullStart = null; clearPull(); }, { passive: true });
 window.addEventListener('touchend', event => {
   const start = pullStart;
   pullStart = null;
   const touch = event.changedTouches[0];
   if (start && touch && !event.touches.length && window.scrollY <= 0 &&
       touch.clientY - start.y >= 85 && Math.abs(touch.clientX - start.x) < 55) void refreshApp();
+  else clearPull();
 }, { passive: true });
 
 if ('serviceWorker' in navigator) {
