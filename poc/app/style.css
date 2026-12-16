@@ -241,10 +241,18 @@ html { overscroll-behavior-y: contain; }
 
 /* Cloud status reflects the persisted outbox, not a successful local save. */
 #cloud-save-status { display: flex; align-items: center; justify-content: center; gap: .4rem; margin: .25rem 0 .5rem; font-size: .85rem; font-weight: 600; }
-#cloud-save-status[data-state="pending"], #cloud-save-status[data-state="unverified"] { color: #a52222; }
+#cloud-save-status[data-state="pending"], #cloud-save-status[data-state="unverified"],
+#cloud-save-status[data-state="offline"], #cloud-save-status[data-state="login"] { color: #b51e25; }
 #cloud-save-status[data-state="saved"] { color: #17683b; }
 #cloud-save-status[data-state="syncing"] { color: var(--accent); }
-#cloud-save-mark { display: inline-grid; place-items: center; inline-size: 1.1rem; block-size: 1.1rem; font-size: 1rem; }
+#cloud-save-mark { display: inline-grid; place-items: center; inline-size: 1.2rem; block-size: 1.2rem; flex: none; }
+#cloud-save-mark svg { inline-size: 100%; block-size: 100%; }
+#cloud-save-mark .cloud-v, #cloud-save-status[data-state="saved"] .cloud-x,
+#cloud-save-status[data-state="syncing"] #cloud-save-mark svg { display: none; }
+#cloud-save-status[data-state="saved"] .cloud-v { display: inline; }
+#cloud-save-status[data-state="pending"] #cloud-save-mark, #cloud-save-status[data-state="unverified"] #cloud-save-mark,
+#cloud-save-status[data-state="offline"] #cloud-save-mark, #cloud-save-status[data-state="login"] #cloud-save-mark { color: #b51e25; }
+#cloud-save-status[data-state="saved"] #cloud-save-mark { color: #17683b; }
 #cloud-save-status[data-state="syncing"] #cloud-save-mark, #refresh-status[data-state="syncing"]::before {
   content: ""; display: inline-block; inline-size: .9rem; block-size: .9rem; border: 2px solid currentColor; border-inline-end-color: transparent; border-radius: 50%; animation: cloud-spin .85s linear infinite;
 }

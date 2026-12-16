@@ -1,7 +1,7 @@
 import { pickSpreadsheet, pickerConfiguration } from '../picker.js';
 import { assertAccount, googleRequest, SheetsError, shoppingSheets } from '../sheets.js';
 import { shoppingSharing } from '../sharing.js';
-import { cloudListSnapshot } from './cloud-sync.js';
+import { CLOUD_POLL_MS, cloudListSnapshot } from './cloud-sync.js';
 import {
   applyCloudResult, beginCloudSave, bindCloudList, blockCloudList, browseLists, clearCloudSave,
   cloudSnapshot, importCloudList, setCloudOperationState,
@@ -147,6 +147,7 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
     attempt = undefined;
     clearTimeout(expiryTimer);
     clearTimeout(debounce);
+    clearTimeout(pollTimer);
     retryAfter.clear();
     syncStates.clear();
     syncing.clear();
@@ -408,21 +409,34 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
     return imported;
   }
 
-  async function syncList(listId) {
+  async function syncList(listId, { silent = false } = {}) {
     const current = needSession();
     if (syncing.has(listId)) return syncing.get(listId);
-    const state = { busy: true };
+    if (activeListId === listId) clearTimeout(pollTimer);
+    const state = { busy: true, silent, error: syncState(listId).error };
     syncStates.set(listId, state);
     onSyncState(listId);
     const work = syncListWork(listId, current).then(() => {
-      if (session === current) syncStates.set(listId, {});
+      if (session === current) {
+        syncStates.set(listId, {});
+        retryAfter.delete(listId);
+      }
     }, error => {
-      if (session === current) syncStates.set(listId, { error });
+      if (session === current) {
+        if (error.code === 'expired') expire(current);
+        else if (error.code !== 'stale') {
+          syncStates.set(listId, { error });
+          const delay = Math.min((retryAfter.get(listId)?.delay ?? 5000) * 2, 120000);
+          retryAfter.set(listId, { delay, until: Date.now() + delay });
+          onStatus({ listId, error });
+        }
+      }
       throw error;
     }).finally(() => {
       if (session === current) {
         syncing.delete(listId);
         onSyncState(listId);
+        if (activeListId === listId) armPoll();
       }
     });
     syncing.set(listId, work);
@@ -522,40 +536,54 @@ export function createCloudController({ db, onChange = () => {}, onStatus = () =
     return count;
   }
 
+  // Poll only the foreground list, 30 seconds after the previous cycle.
+  // Focus/visibility changes never start an immediate extra cloud request.
+  function armPoll() {
+    clearTimeout(pollTimer);
+    if (!activeListId || !session || document.hidden || navigator.onLine === false) return;
+    const listId = activeListId;
+    if (syncing.has(listId)) return;
+    const delay = Math.max(CLOUD_POLL_MS, (retryAfter.get(listId)?.until ?? 0) - Date.now());
+    pollTimer = setTimeout(() => {
+      if (activeListId !== listId || document.hidden || !session || navigator.onLine === false) return;
+      void syncList(listId, { silent: true }).catch(() => {});
+    }, delay);
+  }
+
   function scheduleSync(immediate = false) {
     clearTimeout(debounce);
     if (!activeListId || !session || navigator.onLine === false) return;
     const listId = activeListId;
-    if ((retryAfter.get(listId)?.until ?? 0) > Date.now()) return;
-    debounce = setTimeout(() => {
-      void syncList(listId).then(() => retryAfter.delete(listId), error => {
-        if (error.code === 'expired') expire(session);
-        else if (error.code !== 'stale') {
-          const delay = Math.min((retryAfter.get(listId)?.delay ?? 5000) * 2, 120000);
-          retryAfter.set(listId, { delay, until: Date.now() + delay });
-          onStatus({ listId, error });
-        }
-      });
-    }, immediate ? 0 : 500);
+    const current = session;
+    const delay = Math.max(immediate ? 0 : 500, (retryAfter.get(listId)?.until ?? 0) - Date.now());
+    debounce = setTimeout(async () => {
+      // An edit during an existing cycle may not be in its captured outbox.
+      // Wait for that cycle and then run once more for this edit.
+      const existing = syncing.get(listId);
+      if (existing) await existing.catch(() => {});
+      if (session !== current || activeListId !== listId || navigator.onLine === false) return;
+      if ((retryAfter.get(listId)?.until ?? 0) > Date.now()) { armPoll(); return; }
+      void syncList(listId).catch(() => {});
+    }, delay);
   }
 
-  function setActiveList(listId) {
-    clearInterval(pollTimer);
+  function setActiveList(listId, { createIfLocal = false } = {}) {
+    clearTimeout(debounce);
     activeListId = listId;
-    scheduleSync(true);
-    if (listId) pollTimer = setInterval(() => {
-      if (!document.hidden) scheduleSync(true);
-    }, 10000);
+    armPoll();
+    // Keep the existing first-save behavior when the user selects a local list.
+    if (createIfLocal && listId && !syncing.has(listId)) scheduleSync(true);
   }
 
   window.addEventListener('online', () => {
     retryAfter.clear();
-    scheduleSync(true);
+    armPoll();
   });
-  window.addEventListener('focus', () => scheduleSync(true));
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) scheduleSync(true);
+  window.addEventListener('offline', () => {
+    clearTimeout(pollTimer);
+    clearTimeout(debounce);
   });
+  document.addEventListener('visibilitychange', armPoll);
 
   return {
     account, binding, connect, contactsEnabled, disconnect, enableContacts, searchContacts,

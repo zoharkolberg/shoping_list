@@ -551,7 +551,7 @@ test('cloud save feedback follows offline edits and login reconciles closed list
   const { page, context } = owner;
   await createList(page);
   const indicator = page.locator('#cloud-save-status');
-  await expect(indicator).toHaveText('✕גרור מטה לשמירה בענן');
+  await expect(indicator).toHaveText('יש לבצע LogIn');
   await manageCloud(page);
   await owner.connect();
   await closeCloud(page);
@@ -560,7 +560,9 @@ test('cloud save feedback follows offline edits and login reconciles closed list
 
   await context.setOffline(true);
   await changeQuantity(page, 4);
-  await expect(indicator).toHaveAttribute('data-state', 'pending');
+  await expect(indicator).toHaveAttribute('data-state', 'offline');
+  await expect(indicator).toHaveText('אין תקשורת');
+  await expect(indicator.locator('.cloud-x')).toBeVisible();
   assert.notEqual(file.values.Items[1][2], 4);
   await page.evaluate(() => {
     window.scrollTo(0, 0);
