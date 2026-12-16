@@ -34,8 +34,13 @@ export function cloudListSnapshot(snapshot, accountId) {
 
 
 // A green indicator requires a bound spreadsheet and no unresolved local operations.
-export function cloudSaveState(snapshot, sync = {}) {
-  if (sync.busy) return 'syncing';
+export const CLOUD_POLL_MS = 30000;
+
+export function cloudSaveState(snapshot, sync = {}, { online = true, connected = true } = {}) {
+  if (!online) return 'offline';
+  if (!connected || sync.error?.code === 'expired') return 'login';
+  if (sync.busy && (!sync.silent || !snapshot?.list?.spreadsheet_id || snapshot.pendingCloudChanges)) return 'syncing';
+  if (sync.error?.code === 'network' && !sync.error.status) return 'offline';
   if (!snapshot?.list?.spreadsheet_id || snapshot.pendingCloudChanges) return 'pending';
   if (sync.error) return 'unverified';
   return 'saved';

@@ -233,3 +233,18 @@ test('cloud status never shows saved for unbound lists or unresolved operations'
   assert.equal(cloudSaveState(bound, { error: new Error('network') }), 'unverified');
   assert.equal(cloudSaveState({ ...bound, pendingCloudChanges: true }, { error: new Error('network') }), 'pending');
 });
+
+
+test('connection and authorization take priority over saved or pending state, and clean polling is quiet', async () => {
+  const { CLOUD_POLL_MS, cloudSaveState } = await import('../poc/app/cloud-sync.js');
+  const clean = { list: { spreadsheet_id: 'sheet' }, pendingCloudChanges: false };
+  const dirty = { ...clean, pendingCloudChanges: true };
+  assert.equal(CLOUD_POLL_MS, 30000);
+  assert.equal(cloudSaveState(clean, {}, { online: false, connected: true }), 'offline');
+  assert.equal(cloudSaveState(dirty, {}, { online: false, connected: false }), 'offline');
+  assert.equal(cloudSaveState(clean, {}, { connected: false }), 'login');
+  assert.equal(cloudSaveState(dirty, { error: { code: 'expired' } }), 'login');
+  assert.equal(cloudSaveState(dirty, { error: { code: 'network' } }), 'offline');
+  assert.equal(cloudSaveState(clean, { busy: true, silent: true }), 'saved');
+  assert.equal(cloudSaveState(dirty, { busy: true, silent: true }), 'syncing');
+});

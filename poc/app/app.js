@@ -731,18 +731,21 @@ for (const dialog of [editDialog, duplicateDialog, manageDialog, categoriesDialo
 
 function renderCloudSaveStatus() {
   if (!current) return;
-  const state = cloudSaveState(current, cloud?.syncState(current.list.list_id));
+  const account = cloud?.account();
+  const state = cloudSaveState(current, cloud?.syncState(current.list.list_id), {
+    online: navigator.onLine !== false, connected: Boolean(account && !account.offline),
+  });
   const status = byId('cloud-save-status');
   status.dataset.state = state;
   const messages = {
-    pending: ['✕', 'גרור מטה לשמירה בענן'],
-    saved: ['✓', 'כל השינויים נשמרו בענן'],
-    syncing: ['', 'מסנכרן עם הענן…'],
-    unverified: ['✕', 'לא ניתן לאמת את הסנכרון · גרור מטה לניסיון נוסף'],
+    pending: 'גרור מטה לשמירה בענן',
+    saved: 'כל השינויים נשמרו בענן',
+    syncing: 'מסנכרן עם הענן…',
+    offline: 'אין תקשורת',
+    login: 'יש לבצע LogIn',
+    unverified: 'לא ניתן לאמת את הסנכרון · גרור מטה לניסיון נוסף',
   };
-  const [mark, label] = messages[state];
-  byId('cloud-save-mark').textContent = mark;
-  byId('cloud-save-label').textContent = label;
+  byId('cloud-save-label').textContent = messages[state];
 }
 
 function setActiveCloudList(listId) {
@@ -750,7 +753,9 @@ function setActiveCloudList(listId) {
   const key = listId && account ? `${listId}/${account.sub}/${Boolean(account.offline)}` : null;
   if (activeCloudKey === key) return;
   activeCloudKey = key;
-  cloud?.setActiveList(key ? listId : null);
+  cloud?.setActiveList(key ? listId : null, {
+    createIfLocal: Boolean(current?.list.owned_by_me && !current.list.spreadsheet_id && !cloudBusy),
+  });
 }
 
 const cloudErrors = {
@@ -900,6 +905,7 @@ async function cloudAction(action) {
   } finally {
     cloudBusy = false;
     renderCloudDialog();
+    renderCloudSaveStatus();
   }
 }
 
@@ -1044,6 +1050,7 @@ async function start() {
       },
       onStatus: ({ listId, message, error }) => {
         renderAccountLabel();
+        renderCloudSaveStatus();
         if (cloudPanel.closest('dialog').open && !byId('manage-name').disabled) renderCloudDialog();
         if (listId !== current?.list.list_id) return;
         const notice = byId('cloud-notice');
@@ -1061,6 +1068,8 @@ async function start() {
   }
 }
 
+window.addEventListener('online', renderCloudSaveStatus);
+window.addEventListener('offline', renderCloudSaveStatus);
 byId('retry').addEventListener('click', start);
 start();
 
@@ -1095,11 +1104,13 @@ async function refreshApp() {
     }
     await refresh();
     refreshStatus.textContent = navigator.onLine === false
-      ? 'הרשימות במכשיר רועננו. אין חיבור לרשת.'
+      ? 'אין תקשורת'
       : !cloud.account() || cloud.account().offline
-        ? 'הרשימות במכשיר רועננו. יש להתחבר ל־Google לסנכרון בענן.' : 'הרשימות רועננו.';
+        ? 'יש לבצע LogIn' : 'הרשימות רועננו.';
   } catch (error) {
-    refreshStatus.textContent = cloudError(error).message;
+    refreshStatus.textContent = error.code === 'expired' ? 'יש לבצע LogIn'
+      : navigator.onLine === false || (error.code === 'network' && !error.status) ? 'אין תקשורת'
+      : cloudError(error).message;
   } finally {
     refreshing = false;
     refreshStatus.dataset.state = '';
