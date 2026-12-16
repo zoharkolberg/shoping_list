@@ -27,3 +27,48 @@
 - Run relevant automated tests available in the cloud and provide manual steps for OAuth, two-account sharing, iPhone and offline tests. Test the POC on macOS and a real iPhone. Test Android before officially releasing Android support. Record unexecuted tests as NOT RUN, and record PASS/FAIL/BLOCKED and sanitized evidence after attempting a test. Prioritize duplicate creation, uncertain writes, row identity and concurrency risks.
 - Keep changes small and reviewable. Work on a task branch and open a pull request. The project owner granted standing authorization on 12 December 2026 to merge and publish future project changes without asking for separate approval. Do not overwrite unrelated files or install unnecessary dependencies.
 - At task completion report changed files, test commands and actual results, remaining risks/blockers, and next suggested milestone. Explain user-facing guidance in Hebrew.
+
+
+## Shared working baseline (proposed adoption)
+
+The proposed baseline below adds to the existing instructions; nothing above has been removed. This adoption is incomplete until the owner resolves the open workflow choices. Do not infer new permissions from this draft.
+
+### 1. Purpose and ownership
+Take each authorized request through verification and leave a checkpoint another session can resume without needing this chat.
+
+### 2. Source of truth
+Use this repository for versioned work and project knowledge. The code shows implemented behavior; the approved design specifies intended behavior. Flag discrepancies rather than rewriting requirements to match the implementation.
+
+### 3. Project documents
+- [README.md](README.md): overview and getting started; [POC README](poc/README.md) for manual setup and device validation.
+- [Design](docs/shopping-list-design.md): specification, approved decisions, and architecture in one document. Do not duplicate these into separate files.
+- [POC plan](docs/shopping-list-poc.md): staged tasks and acceptance criteria.
+- [PROJECT_STATUS.md](PROJECT_STATUS.md): current status, evidence, decisions and next actions; keep it in Hebrew.
+- [Test guide](tests/README.md): automated checks and the boundary between simulation and live verification.
+
+### 4. Initialize each new task
+Verify access and the relevant branch or commit. Read the root and any scoped agent instructions before planning or delegation. Read the current handoff and applicable sections of the design and POC plan. Check related PRs, dependencies, and test or deployment evidence. If sources differ, report the gap; do not use stale chat context to fill it.
+
+### 5. Choose tools and delegate when useful
+Keep the existing Codex Web rule while its scope is under review. Where delegation is permitted and supported, assign bounded, non-overlapping work, give each worker the repository, branch, applicable rules and acceptance criteria, and have one lead integrate and verify. If delegation is unavailable, report that and prepare a handoff if needed. Do not report delegation that did not occur.
+
+### 6. Development and verification
+Prefer small, maintainable changes within the authorized milestone. Avoid unrelated features and rewrites. Reuse the existing checks and record simulated browser tests, live Google checks and physical-device tests separately. Do not access real lists or use non-synthetic test data.
+
+### 7. Maintain existing documentation
+Update the appropriate existing document when requirements, architecture, decisions, tests or implementation status actually change. Keep the canonical location for each topic. If instructions conflict, show the owner the text, file paths, practical difference and alternatives. Do not resolve the conflict, remove a rule, or apply the disputed change without an owner decision.
+
+### 8. Checkpoint before handing off
+After meaningful progress or a blocker, and before delegating or pausing unfinished work, record the branch or commit, evidence, remaining issues and next action. Distinguish local changes, pushed work, open PRs, merged changes and live deployments. The location and timing of handoff-only writes are awaiting an owner decision.
+
+### 9. Definition of done
+For changes to the project, verify the requested outcome, record actual results for relevant checks, update the affected docs, and record the GitHub state and the next starting point. Report incomplete checks, access limits and blockers rather than marking them complete.
+
+### 10. Version control and authorization
+Use a task branch and PR for changes. This setup PR is documentation only: do not merge or deploy it while the owner decisions are pending. The wider merge and publication rule for future tasks is unresolved. Do not broaden access, spend money, delete important data, or make significant requirements or architecture changes without approval. Never commit credentials or secrets. Do not start proactive project work or recurring monitoring without a request.
+
+### 11. Work efficiently
+Reuse verified evidence. After initialization, read the files needed for the task. Avoid duplicated documents, repeated tests that do not address the change, and splitting work more finely than needed.
+
+### 12. Report outcomes honestly
+Report what changed, actual checks and their limits, changed documents, branch and PR state, unresolved decisions and the next action. Distinguish simulated results from checks on physical devices. Use Hebrew for user-facing reports.
