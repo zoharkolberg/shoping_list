@@ -146,3 +146,6 @@
 - https://developers.google.com/workspace/sheets/api/guides/batch
 - https://developers.google.com/workspace/sheets/api/limits
 - https://docs.github.com/en/pages
+
+## תוצאות ביניים F2 — 30.12.2026
+בענף task-family-firestore עברו שלושת תרחישי האמולטור שבמדריך הבדיקות. טרם הושלם השער. יש לבדוק ניהול תור מתמשך מול התצוגה, שחזור, שתי לשוניות, מעבר בין זהויות, עריכות מחלקה מקבילות, קבוצות גדולות והפסקת תקשורת. בדיקות מכשיר בידי הבעלים.
