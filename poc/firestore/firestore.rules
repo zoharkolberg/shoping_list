@@ -1,0 +1,57 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    // One family only. Bootstrap/recover the administrator by trusted console IAM,
+    // never by a publicly callable client write.
+    function isAdmin() {
+      return signedIn()
+        && get(/databases/$(database)/documents/families/home).data.adminUid == request.auth.uid;
+    }
+    function tokenFormat(token) {
+      return token is string && token.matches('^[0-9a-f]{64}$');
+    }
+    function validInvite(token) {
+      return tokenFormat(token)
+        && get(/databases/$(database)/documents/families/home/invites/$(token)).data.expiresAt > request.time;
+    }
+    function validJoin() {
+      let incoming = request.resource.data;
+      return incoming.keys().hasAll(['active', 'joinedAt', 'inviteToken'])
+        && incoming.keys().hasOnly(['active', 'joinedAt', 'inviteToken'])
+        && incoming.active == true
+        && incoming.joinedAt == request.time
+        && validInvite(incoming.inviteToken);
+    }
+    match /families/home {
+      allow get: if isAdmin();
+      // No client writes to the root or administrator identity.
+      match /invites/{token} {
+        allow get, list: if isAdmin();
+        allow create: if isAdmin() && tokenFormat(token)
+          && request.resource.data.keys().hasAll(['expiresAt'])
+          && request.resource.data.keys().hasOnly(['expiresAt'])
+          && request.resource.data.expiresAt is timestamp
+          && request.resource.data.expiresAt > request.time
+          && request.resource.data.expiresAt <= request.time + duration.value(7, 'd');
+        allow delete: if isAdmin();
+        // No updates; rotate by removing the old invite and creating a new one.
+      }
+      match /members/{uid} {
+        allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+        allow list: if isAdmin();
+        allow create: if signedIn() && request.auth.uid == uid && validJoin();
+        // Retain disabled memberships so the same UID cannot rejoin using an old link.
+        allow update: if isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active'])
+          && request.resource.data.active is bool;
+      }
+    }
+    // Deliberately deny all list data until its schema and rules have been reviewed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
