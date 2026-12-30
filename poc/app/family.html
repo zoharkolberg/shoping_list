@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#87341f">
+  <meta name="google-picker-key" content="">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://accounts.google.com/gsi/client https://apis.google.com; style-src 'self' https://accounts.google.com/gsi/style; style-src-elem 'self' https://accounts.google.com/gsi/style 'unsafe-inline'; style-src-attr 'none'; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://www.gstatic.com https://accounts.google.com/gsi/ https://openidconnect.googleapis.com https://www.googleapis.com https://sheets.googleapis.com https://people.googleapis.com; frame-src https://accounts.google.com/gsi/ https://docs.google.com https://drive.google.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>רשימת קניות</title>
+  <link rel="manifest" href="./family.webmanifest">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header><div class="frame">
+    <p class="mode">רשימת קניות</p>
+    <h1 id="heading" tabindex="-1">הרשימות המשפחתיות</h1>
+  </div></header>
+  <main class="frame">
+    <p id="notice" role="status">פותחים את הרשימה…</p>
+    <p id="error" role="alert" hidden></p>
+    <p id="cloud-notice" role="status" hidden></p>
+    <button id="retry" type="button" hidden>ניסיון נוסף</button>
+    <p id="offline-error" role="status" hidden>לא ניתן להכין פתיחה ללא חיבור. אפשר לנסות שוב בטעינה הבאה.</p>
+    <p id="refresh-status" role="status" hidden></p>
+    <button id="update" type="button" hidden>גרסה חדשה מוכנה · עדכון עכשיו</button>
+    <section id="list-overview" aria-label="ניהול רשימות" hidden>
+      <div class="cloud-actions">
+        <button hidden id="cloud-settings" type="button" dir="ltr"><svg class="google-mark" aria-hidden="true" viewBox="0 0 48 48">
+            <path fill="#4285f4" d="M46 24.5c0-1.6-.1-3.1-.4-4.5H24v8.5h12.3c-.5 2.8-2.1 5-4.5 6.6v5.4h7.3C43.4 36.5 46 31 46 24.5z"/>
+            <path fill="#34a853" d="M24 47c6.2 0 11.4-2 15.1-5.5l-7.3-5.4c-2 1.3-4.7 2.1-7.8 2.1-6 0-11.2-4-13-9.6H3.5v5.6C7.3 41.8 15 47 24 47z" transform="translate(0 -1)"/>
+            <path fill="#fbbc05" d="M11 27.6a14 14 0 0 1 0-8.2v-5.6H3.5a23 23 0 0 0 0 19.4z"/>
+            <path fill="#ea4335" d="M24 10c3.4 0 6.4 1.2 8.8 3.4l6.6-6.6A22 22 0 0 0 24 1C15 1 7.3 6.2 3.5 13.8l7.5 5.6C12.8 14 18 10 24 10z"/>
+          </svg> <bdi id="cloud-settings-label">Log In</bdi></button>
+        <button hidden id="share-app" type="button">שיתוף האפליקציה</button>
+        <span id="share-app-status" role="status"></span>
+      </div>
+      <ul id="saved-lists" class="list-overview"></ul>
+      <section id="shared-lists-section" aria-labelledby="shared-lists-title" hidden>
+        <h2 id="shared-lists-title">רשימות משותפות</h2>
+        <ul id="shared-lists" class="list-overview"></ul>
+      </section>
+      <form id="create" class="card">
+        <label for="list-name">שם הרשימה</label>
+        <input id="list-name" name="name" maxlength="100" required placeholder="למשל, קניות לשבת">
+        <button class="primary">יצירת רשימה</button>
+      </form>
+      <details id="trash" class="card" hidden>
+        <summary id="trash-count">סל המחזור</summary>
+        <ul id="trashed-lists" class="list-overview"></ul>
+      </details>
+    </section>
+    <section id="shopping" aria-label="פריטי הרשימה" hidden>
+      <nav class="list-navigation" aria-label="ניווט ברשימות">
+        <button id="all-lists" type="button">כל הרשימות</button>
+        <button id="manage-list" type="button">ניהול רשימה</button>
+      </nav>
+      <p id="cloud-save-status" role="status" aria-live="polite"><span id="cloud-save-mark" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"><path class="cloud-x" d="M5 5l10 10M15 5L5 15"/><path class="cloud-v" d="M3.5 10.5l4.5 4.5 8.5-10"/></svg></span><span id="cloud-save-label"></span></p>
+      <form id="add" class="card" novalidate>
+        <div class="quick">
+          <label for="add-name">שם הפריט</label>
+          <input id="add-name" name="name" maxlength="100" required placeholder="למשל, תפוחים"
+            role="combobox" aria-autocomplete="list" aria-controls="product-suggestions"
+            aria-expanded="false" autocomplete="off">
+          <button class="primary">הוספה</button>
+        </div>
+        <div id="product-suggestions" role="listbox" aria-label="הצעות למוצרים" hidden></div>
+        <p id="catalog-error" role="status" hidden>קטלוג המוצרים אינו זמין כרגע. אפשר להוסיף פריטים ידנית.</p>
+        <label id="vocabulary-option" class="vocabulary-option" hidden>
+          <input name="save_to_vocabulary" type="checkbox">הוספה לאוצר מילים
+        </label>
+        <details id="options">
+          <summary>פרטי הפריט</summary>
+          <div class="fields" id="add-fields"></div>
+        </details>
+      </form>
+      <p id="shopping-progress"></p>
+      <div id="removal-feedback"></div>
+      <div id="active"></div>
+      <details id="purchased" class="card">
+        <summary id="purchased-count">פריטים מסומנים (0)</summary>
+        <div id="completed"></div>
+        <button id="reset-purchased" type="button" hidden>איפוס סימוני רכישה</button>
+        <button id="delete-purchased" type="button" hidden>מחיקת מסומנים</button>
+      </details>
+    </section>
+  </main>
+  <dialog id="manage" aria-labelledby="manage-title">
+    <h2 id="manage-title">ניהול רשימה</h2>
+    <div id="manage-login" class="cloud-actions" hidden></div>
+    <label for="manage-name">שם חדש לרשימה</label>
+    <input id="manage-name" name="name" form="manage-form" maxlength="100" required>
+    <p id="manage-error" role="alert" hidden></p>
+    <div id="manage-sharing"></div>
+    <button id="show-category-management" type="button" hidden>ניהול מחלקות</button>
+    <form id="manage-form">
+      <div class="actions">
+        <button class="primary" type="submit">שמירה</button>
+        <button type="button" data-close="manage">ביטול</button>
+      </div>
+      <button type="button" id="show-trash">העברה לסל המחזור</button>
+    </form>
+  </dialog>
+  <dialog id="manage-categories" aria-labelledby="manage-categories-title">
+    <h2 id="manage-categories-title">ניהול מחלקות</h2>
+    <p id="no-removable-categories" hidden>אין מחלקות שאפשר להסיר.</p>
+    <form id="category-removal-form">
+      <p data-removal-control>הפריטים יועברו למחלקת היעד לפני הסרת המחלקה.</p>
+      <label data-removal-control for="remove-category-source">מחלקה להסרה</label>
+      <select data-removal-control id="remove-category-source" name="source" required></select>
+      <label data-removal-control for="remove-category-destination">מחלקת יעד</label>
+      <select data-removal-control id="remove-category-destination" name="destination" required></select>
+      <p id="category-removal-error" role="alert" hidden></p>
+      <div class="actions">
+        <button data-removal-control>העברה והסרה</button>
+        <button type="button" data-close="manage-categories">סגירה</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="cloud-dialog" aria-labelledby="cloud-title">
+    <h2 id="cloud-title">Google Drive</h2>
+    <section id="cloud-panel">
+      <p id="cloud-account"></p>
+      <p id="cloud-explanation">לאחר התחברות ל־Google, רשימה מקומית שנפתחת נשמרת ב־Drive של החשבון המחובר. הפריטים והמחלקות מסונכרנים באותו גיליון.</p>
+      <p id="cloud-status" role="status" hidden></p>
+      <p id="cloud-error" role="alert" hidden></p>
+      <div id="cloud-login" class="cloud-actions">
+        <button id="cloud-connect" type="button">התחברות ל־Google</button>
+        <button id="cloud-open" type="button" hidden>פתיחת רשימה משותפת</button>
+      </div>
+      <form id="cloud-share-form" class="cloud-form" hidden>
+        <h3>שיתוף</h3>
+        <div id="cloud-participants" hidden>
+          <p id="cloud-participants-status" role="status" hidden></p>
+          <ul id="cloud-participant-list" aria-label="משתמשים ששיתפתם איתם" hidden></ul>
+        </div>
+        <label for="cloud-recipient">שם משתמש ב־Gmail</label>
+        <div class="gmail-address" dir="ltr">
+          <input id="cloud-recipient" name="recipient" type="text" inputmode="email"
+            autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64"
+            pattern="[A-Za-z0-9.]+" aria-describedby="gmail-domain" required>
+          <span id="gmail-domain">@gmail.com</span>
+        </div>
+        <label for="cloud-role">הרשאה</label>
+        <select id="cloud-role" name="role">
+          <option value="reader">צופה</option>
+          <option value="writer">עורך</option>
+        </select>
+        <button class="primary" id="cloud-share" type="submit">שיתוף הרשימה</button>
+        <button id="share-list-link" type="button" hidden>שיתוף קישור לרשימה</button>
+      </form>
+      <button id="cloud-save" type="button" hidden>שמירה ב־Google Drive</button>
+    </section>
+    <div class="actions">
+      <button type="button" data-close="cloud-dialog">סגירה</button>
+    </div>
+  </dialog>
+  <dialog id="confirm-trash" aria-labelledby="confirm-trash-title">
+    <form id="trash-form">
+      <h2 id="confirm-trash-title">העברה לסל המחזור</h2>
+      <p id="confirm-trash-description"></p>
+      <p id="trash-error" role="alert" hidden></p>
+      <div class="actions">
+        <button>העברה לסל המחזור</button>
+        <button type="button" autofocus data-close="confirm-trash">ביטול</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="confirm-delete-list" aria-labelledby="delete-list-title" aria-describedby="delete-list-description">
+    <form id="delete-list-form">
+      <h2 id="delete-list-title">מחיקת רשימה לצמיתות</h2>
+      <p id="delete-list-description"></p>
+      <p id="delete-list-error" role="alert" hidden></p>
+      <div class="actions">
+        <button>מחיקה לצמיתות</button>
+        <button type="button" autofocus data-close="confirm-delete-list">ביטול</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="edit" aria-labelledby="edit-title">
+    <form id="edit-form">
+      <h2 id="edit-title">עריכת פריט</h2>
+      <label for="edit-name">שם הפריט</label>
+      <input id="edit-name" name="name" maxlength="100" required>
+      <div class="fields" id="edit-fields"></div>
+      <p id="edit-error" role="alert" hidden></p>
+      <div class="actions">
+        <button class="primary">שמירה</button>
+        <button type="button" id="remove-item">הסרת פריט</button>
+        <button type="button" data-close="edit">ביטול</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="confirm-remove" aria-labelledby="remove-title">
+    <form id="remove-form">
+      <h2 id="remove-title">הסרת פריט מהרשימה</h2>
+      <p id="remove-description"></p>
+      <p id="remove-error" role="alert" hidden></p>
+      <div class="actions">
+        <button>הסרה</button>
+        <button type="button" autofocus data-close="confirm-remove">ביטול</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="confirm-reset" aria-labelledby="reset-title">
+    <form id="reset-form">
+      <h2 id="reset-title">איפוס סימוני רכישה</h2>
+      <p id="reset-description"></p>
+      <p id="reset-error" role="alert" hidden></p>
+      <div class="actions">
+        <button id="reset-confirm">החזרה לרשימה</button>
+        <button type="button" autofocus data-close="confirm-reset">ביטול</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="duplicate" aria-labelledby="duplicate-title">
+    <h2 id="duplicate-title">פריט דומה ברשימה</h2>
+    <div id="matches"></div>
+    <p id="duplicate-error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" id="separate">הוספה בשורה נפרדת</button>
+      <button type="button" data-close="duplicate">ביטול</button>
+    </div>
+  </dialog>
+  <footer class="frame">
+    <p>ניהול רשימות קניות במכשיר ושיתוף רשימות דרך Google Drive.</p>
+    <p><a href="../../privacy.html">מדיניות פרטיות</a> · <a href="../../terms.html">תנאי שימוש</a></p>
+  </footer>
+  <noscript>נדרש JavaScript כדי לפתוח את הרשימה המקומית.</noscript>
+</body>
+</html>
+
