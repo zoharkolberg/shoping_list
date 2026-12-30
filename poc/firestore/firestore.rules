@@ -48,10 +48,57 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active'])
           && request.resource.data.active is bool;
       }
+      function member() {
+        return signedIn() && (isAdmin() ||
+          get(/databases/$(database)/documents/families/home/members/$(request.auth.uid)).data.active == true);
+      }
+      function uuid(id) {
+        return id is string && id.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
+      }
+      function named(d) {
+        return d.name is string && d.name.size() > 0 && d.name.size() <= 100;
+      }
+      function date(s) {
+        return s is string && s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$');
+      }
+      function validItem(d) {
+        return d.keys().hasOnly(['name','quantity','unit_id','category_id','notes','completed','deleted','created_at','updated_at'])
+          && named(d) && d.quantity is number && d.quantity > 0 && (d.quantity - d.quantity == 0)
+          && d.unit_id in ['piece','kg','gram','liter','ml','package','bottle','can','bag','pack','bunch']
+          && (uuid(d.category_id) || d.category_id in ['produce','bakery','dairy','eggs','meat','fish','frozen','canned','pantry','baking','sauces','snacks','drinks','household','personal','baby','pets','other'])
+          && d.notes is string && d.notes.size() <= 500 && d.completed is bool && d.deleted is bool
+          && date(d.created_at) && date(d.updated_at);
+      }
+      match /lists/{listId} {
+        function openList() {
+          return get(/databases/$(database)/documents/families/home/lists/$(listId)).data.trashed_at == null;
+        }
+        allow read: if member();
+        allow create, update: if member() && uuid(listId)
+          && request.resource.data.keys().hasOnly(['name','list_type','created_at','trashed_at'])
+          && named(request.resource.data) && request.resource.data.list_type == 'shopping'
+          && date(request.resource.data.created_at)
+          && (request.resource.data.trashed_at == null || date(request.resource.data.trashed_at))
+          && (resource == null || resource.data.created_at == request.resource.data.created_at);
+        match /items/{id} {
+          allow read: if member();
+          allow create, update: if member() && openList() && uuid(id) && validItem(request.resource.data)
+            && (resource == null || resource.data.created_at == request.resource.data.created_at);
+        }
+        match /categories/{id} {
+          allow read: if member();
+          allow create, update: if member() && openList() && uuid(id)
+            && request.resource.data.keys().hasOnly(['name','active','is_builtin'])
+            && named(request.resource.data) && request.resource.data.active is bool
+            && request.resource.data.is_builtin == false;
+        }
+        match /receipts/{id} {
+          allow get: if member();
+          allow create: if member() && uuid(listId) && uuid(id)
+            && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time;
+        }
+      }
     }
-    // Deliberately deny all list data until its schema and rules have been reviewed.
-    match /{document=**} {
-      allow read, write: if false;
-    }
+    match /{document=**} { allow read, write: if false; }
   }
 }
