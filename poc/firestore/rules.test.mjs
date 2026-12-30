@@ -46,8 +46,72 @@ test('membership and invitation authorization', async () => {
   await assertFails(setDoc(doc(owner, path('invites', unknown)), { expiresAt: Timestamp.fromMillis(Date.now() + 8 * 86400000) }));
   await assertSucceeds(setDoc(doc(owner, path('invites', unknown)), { expiresAt: Timestamp.fromMillis(Date.now() + 3600000) }));
   await assertSucceeds(join(other, 'other', unknown));
-  // This prototype intentionally grants no access whatsoever to list data.
-  await assertFails(getDoc(doc(other, path('lists', 'sample'))));
-  await assertFails(setDoc(doc(other, path('lists', 'sample')), { name: 'sample' }));
-  await assertFails(setDoc(doc(owner, path('lists', 'sample')), { name: 'sample' }));
+  await assertFails(getDocs(collection(guest,path('lists'))));
+  await assertFails(getDocs(collection(outsider,path('lists'))));
+  await assertSucceeds(getDocs(collection(other,path('lists'))));
+});
+
+import * as sdk from 'firebase/firestore';
+import { familyStore } from './sync.mjs';
+import assert from 'node:assert/strict';
+test('two clients, outbox retries, conflicts and revocation', async () => {
+  const a = db('owner'), b = db('other');
+  const first = familyStore(a,sdk,'owner'), second = familyStore(b,sdk,'other');
+  const list = crypto.randomUUID(), id = crypto.randomUUID(), now = new Date().toISOString();
+  const operation = (type,target,changes,base_values={},account_id='owner') =>
+    ({type,target,changes,base_values,account_id,list_id:list,operation_id:crypto.randomUUID()});
+  const create = operation('CREATE_LIST',list,{name:'סופר',list_type:'shopping',created_at:now});
+  await assert.rejects(second.send(create), /wrong-account/);
+  await first.send(create);
+  const ref = doc(a,path('lists',list,'items',id));
+  const data = {name:'חלב',quantity:1,unit_id:'piece',category_id:'dairy',notes:'',deleted:false,completed:false,created_at:now,updated_at:now};
+  const add = operation('ADD_ITEM',id,data);
+  await first.send(add);
+  await assertFails(updateDoc(ref,{quantity:-1}));
+  await assertFails(updateDoc(ref,{extra:true}));
+  await assertFails(deleteDoc(ref));
+  const change = operation('UPDATE_ITEM',id,{quantity:2,unit_id:'piece'},data);
+  const mark = operation('UPDATE_ITEM',id,{completed:true},data,'other');
+  await Promise.all([first.send(change),second.send(mark)]);
+  await first.send(add);
+  assert.deepEqual((await getDoc(ref)).data(),{...data,quantity:2,completed:true});
+  const clash = await second.send(operation('UPDATE_ITEM',id,{quantity:3,unit_id:'piece'},data,'other'));
+  assert.deepEqual(clash.fields,['quantity']);
+  await new Promise((resolve,reject) => {
+    const timer = setTimeout(()=>reject(Error('listener timeout')),8000);
+    const stop = second.listen(list,(kind,rows)=>{
+      if (kind==='items' && rows[0]?.data.quantity===2) { clearTimeout(timer); stop(); resolve(); }
+    },reject);
+  });
+  await first.send(operation('RESET_COMPLETED',list,{item_ids:[id],updated_at:now}));
+  assert.equal((await getDoc(ref)).data().completed,false);
+  await first.send(operation('DELETE_ITEM',id,{deleted:true,updated_at:now},{deleted:false}));
+  assert.equal((await second.send(operation('UPDATE_ITEM',id,{notes:'test'},data,'other'))).status,'conflict');
+  await updateDoc(doc(a,path('members','other')),{active:false});
+  await assertFails(getDoc(doc(b,ref.path)));
+  await assertFails(updateDoc(doc(b,ref.path),{notes:'blocked'}));
+});
+
+import 'fake-indexeddb/auto';
+import { openDatabase, createList, addItem } from '../app/db.js';
+test('reopen the local database and replay actual pending records twice', async () => {
+  const local = await openDatabase();
+  const list = await createList(local,'משפחה','owner');
+  await addItem(local,list,{name:'מים',quantity:1,unit_id:'bottle',category_id:'drinks',notes:''},undefined,'owner');
+  local.close();
+  const reopened = await openDatabase();
+  const rows = await new Promise((resolve,reject)=>{
+    const request = reopened.transaction('operations').objectStore('operations').getAll();
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  reopened.close();
+  const pending = rows.filter(r=>r.list_id===list && r.status==='pending').sort((a,b)=>a.sequence-b.sequence);
+  assert.deepEqual(pending.map(r=>r.type),['CREATE_LIST','ADD_ITEM']);
+  const client = db('owner');
+  const store = familyStore(client,sdk,'owner');
+  for (const row of [...pending,...pending]) assert.equal((await store.send(row)).status,'confirmed');
+  const saved = await getDocs(collection(client,path('lists',list,'items')));
+  assert.equal(saved.size,1);
+  assert.equal(saved.docs[0].data().name,'מים');
 });
