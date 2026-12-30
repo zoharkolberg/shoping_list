@@ -15,9 +15,9 @@ const stores = {
   conflicts: 'conflict_id',
 };
 
-export function openDatabase() {
+export function openDatabase(name = DATABASE) {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DATABASE, VERSION);
+    const request = indexedDB.open(name, VERSION);
     let blocked = false;
     request.onupgradeneeded = () => {
       for (const [name, keyPath] of Object.entries(stores)) {
@@ -235,6 +235,10 @@ export function trashList(db, listId, accountId = ACCOUNT) {
 export function restoreList(db, listId, accountId = ACCOUNT) {
   return manageList(db, listId, accountId, (tx, read, list) => {
     if (!list.trashed_at) return;
+    if (db.name.startsWith('family-v1-')) {
+      enqueue(tx,{...list,trashed_at:null},'RESTORE_LIST',listId,{trashed_at:list.trashed_at},{trashed_at:null});
+      return;
+    }
     const operations = tx.objectStore('operations');
     read(operations.index('status').getAll([list.account_id, listId, 'pending']), (pending) => {
       const deletion = pending.find((operation) => operation.type === 'DELETE_LIST');
@@ -474,7 +478,7 @@ export function undoRemoveItem(db, listId, itemId, operationId, accountId = ACCO
         if (!item?.deleted || item.updated_at !== op.changes.updated_at) {
           throw new Error('הפריט השתנה מאז ההסרה.');
         }
-        if (op.status !== 'pending' || list.cloud_save?.list.sequence >= op.sequence) {
+        if (db.name.startsWith('family-v1-') || op.status !== 'pending' || list.cloud_save?.list.sequence >= op.sequence) {
           writeItem(tx, list, item, { deleted: false });
           return;
         }
@@ -805,3 +809,4 @@ export function blockCloudList(db, listId, accountId) {
     });
   });
 }
+
