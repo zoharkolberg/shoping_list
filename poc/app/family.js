@@ -35,7 +35,17 @@ export async function startFamily(render) {
       const value = prompt('Firebase Web API key')?.trim();
       if (validKey.test(value)) { localStorage.familyKey = value; location.reload(); }
     };
-    byId('cloud-notice').after(button);
+    const join = document.createElement('button');
+    join.textContent = 'הדבקת הזמנה משפחתית';
+    join.onclick = () => {
+      try {
+        const link = new URL(prompt('הדביקו את הקישור שקיבלתם'));
+        if (link.origin !== location.origin || link.pathname !== location.pathname || !invitationToken(link)) throw Error();
+        location.hash = link.hash;
+        location.reload();
+      } catch { notice('הקישור אינו תקין'); }
+    };
+    byId('cloud-notice').after(join,button);
     return;
   }
   let uid = localStorage.familyUid;
@@ -111,7 +121,7 @@ export async function startFamily(render) {
         await done;
       }
       verified = !(await operations()).length;
-      if (verified) {
+      if (verified && !stopped) {
         notice('מסונכרן עם המשפחה');
         for (const stop of watches.values()) stop();
         watches.clear();
@@ -171,6 +181,9 @@ export async function startFamily(render) {
   }
   const retry=()=> { if (!stopped) void (remote ? flush() : connect()).catch(fail); };
   window.addEventListener('online',retry);
+  document.addEventListener('visibilitychange',()=>{
+    if (!document.hidden && navigator.onLine && remote && !stopped) void flush();
+  });
   window.addEventListener('offline',()=>notice('אין תקשורת · השינויים נשמרים במכשיר'));
   if (navigator.onLine) retry(); else notice('אין תקשורת');
 }
