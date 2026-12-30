@@ -54,7 +54,7 @@ export function familyStore(db, sdk, uid) {
         case 'UPDATE_ITEM': {
           const ref = item(target);
           const remote = (await tx.get(ref)).data();
-          if (!remote || remote.deleted) return conflict(['deleted']);
+          if (!remote || (remote.deleted && c.deleted !== false)) return conflict(['deleted']);
           const keys = Object.keys(c).filter(k => k !== 'updated_at');
           if (keys.includes('quantity') !== keys.includes('unit_id')) throw new Error('incomplete-quantity');
           const conflicts = keys.filter(k => remote[k] !== base[k] && remote[k] !== c[k]);
