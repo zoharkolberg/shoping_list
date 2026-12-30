@@ -1,3 +1,4 @@
+const familyMode = location.pathname.endsWith('/family.html');
 import {
   addItem, browseLists, createList, deleteTrashedList, openDatabase, removeCategory, removeItem, removePurchased, renameList, reopen,
   resetPurchased, restoreList, setItemCompleted, trashList, undoRemoveItem, updateItem,
@@ -278,7 +279,7 @@ function renderOverview(lists) {
       });
       restore.setAttribute('aria-label', 'שחזור ' + list.name);
       row.append(element('strong', list.name), restore);
-      if (list.owned_by_me && !list.spreadsheet_id) {
+      if (!familyMode && list.owned_by_me && !list.spreadsheet_id) {
         const remove = listButton('מחיקה', () => confirmDeleteList(list));
         remove.className = 'delete-trashed-list';
         remove.setAttribute('aria-label', 'מחיקת ' + list.name);
@@ -403,7 +404,7 @@ const channel = 'BroadcastChannel' in window ? new BroadcastChannel('shopping-li
 channel?.addEventListener('message', refreshFromEvent);
 window.addEventListener('hashchange', () => {
   refreshFromEvent();
-  if (cloud && invitedFile() && !cloudDialog.open) openCloud();
+  if (!familyMode && cloud && invitedFile() && !cloudDialog.open) openCloud();
 });
 
 async function commit(write, errorId = 'error') {
@@ -463,6 +464,7 @@ function openManage(list) {
   byId('show-trash').hidden = Boolean(list.spreadsheet_id);
   byId('show-category-management').hidden = list.can_edit === false;
   showError('manage-error');
+  if (familyMode) { manageDialog.showModal(); return; }
   byId('manage-login').append(cloudConnect);
   byId('manage-sharing').append(cloudPanel);
   prepareCloudPanel(list);
@@ -732,7 +734,7 @@ for (const dialog of [editDialog, duplicateDialog, manageDialog, categoriesDialo
 function renderCloudSaveStatus() {
   if (!current) return;
   const account = cloud?.account();
-  const state = cloudSaveState(current, cloud?.syncState(current.list.list_id), {
+  const state = familyMode ? cloud.state() : cloudSaveState(current, cloud?.syncState(current.list.list_id), {
     online: navigator.onLine !== false, connected: Boolean(account && !account.offline),
   });
   const status = byId('cloud-save-status');
@@ -983,6 +985,7 @@ async function shareLink(title, url = new URL('./', location.href), copiedMessag
 }
 
 byId('share-app').addEventListener('click', async () => {
+  if (familyMode) return;
   const status = byId('share-app-status');
   status.textContent = '';
   try {
@@ -1030,6 +1033,15 @@ async function start() {
   byId('retry').hidden = true;
   showError('error');
   try {
+    if (familyMode) {
+      const {startFamily} = await import('./family.js');
+      await startFamily(async (local,controller) => {
+        db=local;
+        cloud=controller;
+        await refresh();
+      });
+      return;
+    }
     db ??= await openDatabase();
     cloud ??= createCloudController({
       db,
@@ -1103,6 +1115,7 @@ async function refreshApp() {
       if (activateWaitingWorker()) return;
     }
     await refresh();
+    if (familyMode) { refreshStatus.textContent = byId('cloud-notice').textContent; return; }
     refreshStatus.textContent = navigator.onLine === false
       ? 'אין תקשורת'
       : !cloud.account() || cloud.account().offline
@@ -1181,3 +1194,4 @@ if ('serviceWorker' in navigator) {
       preparationError.hidden = false;
     });
 }
+

@@ -1,0 +1,18 @@
+{
+  "id": "./family.html",
+  "name": "רשימת קניות",
+  "short_name": "קניות",
+  "lang": "he",
+  "dir": "rtl",
+  "start_url": "./family.html",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#87341f",
+  "background_color": "#fcf4e9",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
+

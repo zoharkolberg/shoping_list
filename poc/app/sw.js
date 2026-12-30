@@ -1,10 +1,10 @@
 // Change the version on every shell change. The old worker keeps its own complete shell.
 const prefix = 'shopping-list-local-shell:' + self.registration.scope + ':';
-const version = prefix + '39';
+const version = prefix + '40';
 const assets = [
   'index.html', 'style.css', 'app.js', 'db.js', 'catalog.js', 'product-picker.js', 'products.json',
   'cloud.js', 'cloud-sync.js', '../sheets.js', '../sharing.js', '../picker.js',
-  'manifest.webmanifest',
+  'manifest.webmanifest', 'family.html','family.webmanifest','family.js','../firestore/sync.mjs','../firestore/invitation.mjs',
   'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
 ].map((path) => new URL(path, self.registration.scope).href);
 const [entry] = assets;
@@ -51,3 +51,4 @@ self.addEventListener('fetch', (event) => {
     return (await cache.match(isEntry ? entry : url.href)) ?? fetch(event.request);
   })());
 });
+

@@ -1,5 +1,9 @@
 # Agent instructions — Shopping List
 
+## Family architecture transition — 30 Dec 2026
+Issue #49 is the owner-approved direction: preserve the existing UI and durable offline behavior, replace Drive/GIS/Picker with Firebase Spark / Firestore and anonymous authentication, one family space with link invitation. The Drive-specific architecture and security instructions below describe the current published pilot, not the target of the migration. Keep the existing product requirements unless explicitly superseded; the new proposed design and test gates are in the canonical design and POC docs. Until reviewed and explicitly authorized, do not deploy Firestore rules, merge, publish, enable billing, touch real lists or alter the live pilot. First milestone is an isolated authorization prototype; all list access remains denied. Keep updates in the task branch/PR, no writes to main.
+
+
 ## Project handoff
 - At the start of each conversation read `PROJECT_STATUS.md` on main, reconcile it with current PRs and test runs, then resume from the recorded next action and the owner's latest message.
 - The coordinating agent updates `PROJECT_STATUS.md` on the task branch and includes it in the pull request at each meaningful checkpoint: new owner feedback or decisions, work started or paused, PR or branch changes, test results, blockers, merges and deployments. Record unfinished work even when code lives on a feature branch. Before ending the turn, verify the checkpoint matches the actual state and link the task branch or PR if the checkpoint has not been merged. Do not write checkpoints directly to `main`.
